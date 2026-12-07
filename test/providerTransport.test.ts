@@ -6,7 +6,7 @@ import {
 
 describe("local provider transport", function () {
   it("uses chat completions for the local OpenAI-compatible protocol", function () {
-    const apiBase = "http://127.0.0.1:11434/v1";
+    const apiBase = "http://127.0.0.1:8080/v1";
     assert.equal(
       resolveProviderTransportEndpoint({
         protocol: "openai_chat_compat",
@@ -18,7 +18,7 @@ describe("local provider transport", function () {
   });
 
   it("uses the Responses endpoint for the local Responses protocol", function () {
-    const apiBase = "http://127.0.0.1:11434/v1";
+    const apiBase = "http://127.0.0.1:8080/v1";
     assert.equal(
       resolveProviderTransportEndpoint({
         protocol: "responses_api",
@@ -34,7 +34,7 @@ describe("local provider transport", function () {
       buildProviderTransportHeaders({
         protocol: "openai_chat_compat",
         apiKey: "",
-        apiBase: "http://127.0.0.1:11434/v1",
+        apiBase: "http://127.0.0.1:8080/v1",
       }),
       { "Content-Type": "application/json" },
     );
@@ -45,7 +45,7 @@ describe("local provider transport", function () {
       buildProviderTransportHeaders({
         protocol: "openai_chat_compat",
         apiKey: "stale-online-key",
-        apiBase: "http://localhost:11434/v1",
+        apiBase: "http://localhost:8080/v1",
       }),
       {
         "Content-Type": "application/json",

@@ -15,11 +15,19 @@ describe("local OpenAI-compatible provider preset", function () {
   it("provides an OpenAI-compatible default", function () {
     assert.equal(
       getProviderPreset("local_openai_compatible").defaultApiBase,
-      "http://127.0.0.1:11434/v1",
+      "http://127.0.0.1:8080/v1",
+    );
+    assert.equal(
+      getProviderPreset("local_openai_compatible").defaultEmbeddingModel,
+      undefined,
     );
   });
 
   it("detects the default local server by loopback port", function () {
+    assert.equal(
+      detectProviderPreset("http://localhost:8080/v1"),
+      "local_openai_compatible",
+    );
     assert.equal(
       detectProviderPreset("http://localhost:11434/v1"),
       "local_openai_compatible",

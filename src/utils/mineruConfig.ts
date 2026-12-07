@@ -6,6 +6,7 @@ const MINERU_MODE_KEY = `${config.prefsPrefix}.mineruMode`;
 const MINERU_CLOUD_MODEL_KEY = `${config.prefsPrefix}.mineruCloudModel`;
 const MINERU_LOCAL_API_BASE_KEY = `${config.prefsPrefix}.mineruLocalApiBase`;
 const MINERU_LOCAL_BACKEND_KEY = `${config.prefsPrefix}.mineruLocalBackend`;
+const MINERU_MCP_TIER_KEY = `${config.prefsPrefix}.mineruMcpTier`;
 const MINERU_FORCE_OCR_KEY = `${config.prefsPrefix}.mineruForceOcr`;
 const MINERU_AUTO_WATCH_KEY = `${config.prefsPrefix}.mineruAutoWatchCollections`;
 const MINERU_GLOBAL_AUTO_PARSE_KEY = `${config.prefsPrefix}.mineruGlobalAutoParse`;
@@ -16,6 +17,7 @@ const MINERU_EXCLUDE_PATTERNS_KEY = `${config.prefsPrefix}.mineruExcludePatterns
 export const DEFAULT_MINERU_LOCAL_API_BASE = "http://127.0.0.1:8000";
 export const DEFAULT_MINERU_CLOUD_MODEL: MineruCloudModel = "vlm";
 export const DEFAULT_MINERU_LOCAL_BACKEND: MineruLocalBackend = "pipeline";
+export const DEFAULT_MINERU_MCP_TIER: MineruMcpTier = "flash";
 export const DEFAULT_MINERU_FORCE_OCR = false;
 export const DEFAULT_MINERU_MAX_AUTO_PAGES = 100;
 export const MAX_MINERU_FILENAME_PATTERN_LENGTH = 256;
@@ -25,6 +27,8 @@ export type MineruMode = "cloud" | "local";
 export type MineruCloudModel = "pipeline" | "vlm";
 
 export type MineruLocalBackend = "pipeline" | "vlm" | "hybrid";
+
+export type MineruMcpTier = "flash" | "basic" | "standard" | "advanced";
 
 export type MineruFilenameMatcher = {
   matches: (filename: string) => boolean;
@@ -42,6 +46,13 @@ export const MINERU_LOCAL_BACKENDS: readonly MineruLocalBackend[] = [
 export const MINERU_CLOUD_MODELS: readonly MineruCloudModel[] = [
   "pipeline",
   "vlm",
+] as const;
+
+export const MINERU_MCP_TIERS: readonly MineruMcpTier[] = [
+  "flash",
+  "basic",
+  "standard",
+  "advanced",
 ] as const;
 
 const MINERU_BACKEND_API_VALUES: Record<MineruLocalBackend, string> = {
@@ -73,7 +84,7 @@ export function setMineruApiKey(value: string): void {
 }
 
 export function normalizeMineruMode(value: unknown): MineruMode {
-  return value === "local" ? "local" : "cloud";
+  return value === "cloud" ? "cloud" : "local";
 }
 
 export function getMineruMode(): MineruMode {
@@ -153,6 +164,20 @@ export function setMineruLocalBackend(value: MineruLocalBackend): void {
     normalizeMineruLocalBackend(value),
     true,
   );
+}
+
+export function normalizeMineruMcpTier(value: unknown): MineruMcpTier {
+  return MINERU_MCP_TIERS.includes(value as MineruMcpTier)
+    ? (value as MineruMcpTier)
+    : DEFAULT_MINERU_MCP_TIER;
+}
+
+export function getMineruMcpTier(): MineruMcpTier {
+  return normalizeMineruMcpTier(Zotero.Prefs.get(MINERU_MCP_TIER_KEY, true));
+}
+
+export function setMineruMcpTier(value: MineruMcpTier): void {
+  Zotero.Prefs.set(MINERU_MCP_TIER_KEY, normalizeMineruMcpTier(value), true);
 }
 
 export function normalizeMineruForceOcr(value: unknown): boolean {

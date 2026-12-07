@@ -1997,7 +1997,7 @@
                   align-items: center;
                   justify-content: center;
                 "
-                >Local</html:button
+                >Local MCP</html:button
               >
             </html:div>
 
@@ -2105,33 +2105,6 @@
               style="display: none; flex-direction: column; gap: 8px"
             >
               <html:div style="display: flex; flex-direction: column; gap: 4px">
-                <html:label
-                  for="__addonRef__-mineru-local-api-base"
-                  style="
-                    display: block;
-                    font-weight: 600;
-                    font-size: 12px;
-                    color: var(--fill-primary, inherit);
-                    margin-bottom: 2px;
-                  "
-                >
-                  Local API Base URL
-                </html:label>
-                <html:input
-                  id="__addonRef__-mineru-local-api-base"
-                  type="text"
-                  placeholder="http://127.0.0.1:8000"
-                  style="
-                    width: 100%;
-                    padding: 6px 10px;
-                    font-size: 13px;
-                    border: 1px solid var(--stroke-secondary, #c8c8c8);
-                    border-radius: 6px;
-                    box-sizing: border-box;
-                    background: Field;
-                    color: FieldText;
-                  "
-                ></html:input>
                 <html:span
                   style="
                     font-size: 10.5px;
@@ -2139,14 +2112,16 @@
                     margin-top: 1px;
                   "
                 >
-                  Uses a self-hosted mineru-api server. Test Connection only
-                  checks that the server process is reachable.
+                  Paper Pilot automatically launches the MCP server at
+                  ~/.mineru/scripts/mineru_mcp_server.py when needed. No
+                  separate MinerU service startup is required. This MCP tool
+                  returns Markdown without image files.
                 </html:span>
               </html:div>
 
               <html:div style="display: flex; flex-direction: column; gap: 4px">
                 <html:label
-                  for="__addonRef__-mineru-local-backend"
+                  for="__addonRef__-mineru-mcp-tier"
                   style="
                     display: block;
                     font-weight: 600;
@@ -2155,10 +2130,10 @@
                     margin-bottom: 2px;
                   "
                 >
-                  Backend
+                  Parsing tier
                 </html:label>
                 <html:select
-                  id="__addonRef__-mineru-local-backend"
+                  id="__addonRef__-mineru-mcp-tier"
                   style="
                     width: 100%;
                     padding: 6px 10px;
@@ -2170,9 +2145,10 @@
                     color: FieldText;
                   "
                 >
-                  <html:option value="pipeline">pipeline</html:option>
-                  <html:option value="vlm">vlm</html:option>
-                  <html:option value="hybrid">hybrid</html:option>
+                  <html:option value="flash">flash</html:option>
+                  <html:option value="basic">basic</html:option>
+                  <html:option value="standard">standard</html:option>
+                  <html:option value="advanced">advanced</html:option>
                 </html:select>
                 <html:span
                   style="
@@ -2181,55 +2157,46 @@
                     margin-top: 1px;
                   "
                 >
-                  Switching backend triggers a cold start: the first parse
-                  afterwards may take noticeably longer while the model loads.
+                  Selects the tier passed to the configured parse_document MCP
+                  tool.
                 </html:span>
               </html:div>
-
-              <html:span
-                style="
-                  font-size: 11px;
-                  color: #f59e0b;
-                  line-height: 1.45;
-                  margin-top: 2px;
-                "
-              >
-                Note: Pause stops the queue, but an already-running local parse
-                keeps executing on the mineru-api server — it has no cancel
-                endpoint. To abort immediately (e.g. to switch backend right
-                away), restart your mineru-api process manually.
-              </html:span>
             </html:div>
 
             <html:div style="display: flex; flex-direction: column; gap: 4px">
-              <html:label
-                for="__addonRef__-mineru-force-ocr"
-                style="
-                  display: flex;
-                  align-items: center;
-                  gap: 8px;
-                  font-weight: 600;
-                  font-size: 12px;
-                  color: var(--fill-primary, inherit);
-                "
+              <html:div
+                id="__addonRef__-mineru-force-ocr-section"
+                style="display: flex; flex-direction: column; gap: 4px"
               >
-                <html:input
-                  id="__addonRef__-mineru-force-ocr"
-                  type="checkbox"
-                  style="margin: 0"
-                />
-                Force OCR
-              </html:label>
-              <html:span
-                style="
-                  font-size: 10.5px;
-                  color: var(--fill-secondary, #888);
-                  margin-top: 1px;
-                "
-              >
-                Use OCR even when MinerU would normally auto-detect PDF text.
-                Leave off to keep MinerU's default detection.
-              </html:span>
+                <html:label
+                  for="__addonRef__-mineru-force-ocr"
+                  style="
+                    display: flex;
+                    align-items: center;
+                    gap: 8px;
+                    font-weight: 600;
+                    font-size: 12px;
+                    color: var(--fill-primary, inherit);
+                  "
+                >
+                  <html:input
+                    id="__addonRef__-mineru-force-ocr"
+                    type="checkbox"
+                    style="margin: 0"
+                  />
+                  Force OCR
+                </html:label>
+                <html:span
+                  style="
+                    font-size: 10.5px;
+                    color: var(--fill-secondary, #888);
+                    margin-top: 1px;
+                  "
+                >
+                  Use OCR even when MinerU would normally auto-detect PDF text.
+                  Leave off to keep MinerU's default detection.
+                </html:span>
+              </html:div>
             </html:div>
 
             <html:div style="display: flex; align-items: center; gap: 8px">

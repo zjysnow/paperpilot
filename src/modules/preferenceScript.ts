@@ -111,20 +111,18 @@ import {
   getMineruApiKey,
   getMineruCloudModel,
   isMineruForceOcrEnabled,
-  getMineruLocalApiBase,
-  getMineruLocalBackend,
+  getMineruMcpTier,
   getMineruMode,
   type MineruCloudModel,
-  type MineruLocalBackend,
+  type MineruMcpTier,
   type MineruMode,
   normalizeMineruCloudModel,
-  normalizeMineruLocalBackend,
+  normalizeMineruMcpTier,
   setMineruEnabled,
   setMineruApiKey,
   setMineruCloudModel,
   setMineruForceOcrEnabled,
-  setMineruLocalApiBase,
-  setMineruLocalBackend,
+  setMineruMcpTier,
   setMineruMode,
   isGlobalAutoParseEnabled,
   setGlobalAutoParseEnabled,
@@ -164,10 +162,8 @@ import {
   isSubagentsEnabled,
   setSubagentsEnabled,
 } from "../utils/subagentConfig";
-import {
-  testMineruConnection,
-  testMineruLocalConnection,
-} from "../utils/mineruClient";
+import { testMineruConnection } from "../utils/mineruClient";
+import { testMineruMcpConnection } from "../utils/mineruMcp";
 import {
   MINERU_PARSE_FILTERS_CHANGED_EVENT,
   registerMineruManagerScript,
@@ -197,8 +193,7 @@ const COPILOT_API_HELPER_TEXT =
 const DEFAULT_COPILOT_API_BASE = "https://api.githubcopilot.com";
 const MAX_PROVIDER_COUNT = 10;
 const INITIAL_PROVIDER_COUNT = 1;
-const DEFAULT_OLLAMA_API_BASE = "http://127.0.0.1:11434/v1";
-const DEFAULT_OLLAMA_MODEL = "llama3.2";
+const DEFAULT_LOCAL_API_BASE = "http://127.0.0.1:8080/v1";
 const registeredPreferenceWindows = new WeakSet<Window>();
 
 type ProviderProfile = {
@@ -210,8 +205,8 @@ type ProviderProfile = {
 const PROVIDER_PROFILES: ProviderProfile[] = [
   {
     label: "Provider A",
-    modelPlaceholder: "gpt-4o-mini",
-    defaultModel: "gpt-4o-mini",
+    modelPlaceholder: "llama-swap model alias",
+    defaultModel: "",
   },
   { label: "Provider B", modelPlaceholder: "gpt-4o", defaultModel: "" },
   { label: "Provider C", modelPlaceholder: "gemini-2.5-pro", defaultModel: "" },
@@ -601,12 +596,6 @@ export async function registerPrefsScripts(_window: Window | undefined | null) {
   ) as HTMLInputElement | null;
   if (mineruApiKeyEl?.placeholder) {
     mineruApiKeyEl.placeholder = t(mineruApiKeyEl.placeholder);
-  }
-  const mineruLocalApiBaseEl = doc.querySelector(
-    `#${config.addonRef}-mineru-local-api-base`,
-  ) as HTMLInputElement | null;
-  if (mineruLocalApiBaseEl?.placeholder) {
-    mineruLocalApiBaseEl.placeholder = t(mineruLocalApiBaseEl.placeholder);
   }
   // Translate language dropdown options
   const localeSelectEl = doc.querySelector(
@@ -1060,14 +1049,10 @@ export async function registerPrefsScripts(_window: Window | undefined | null) {
       result.push(createEmptyProviderGroup());
     const defaultGroup = result[0];
     if (defaultGroup) {
-      defaultGroup.apiBase = DEFAULT_OLLAMA_API_BASE;
+      defaultGroup.apiBase = DEFAULT_LOCAL_API_BASE;
       defaultGroup.providerProtocol = "openai_chat_compat";
       defaultGroup.models = [
-        createProviderModelEntry(
-          DEFAULT_OLLAMA_MODEL,
-          undefined,
-          "openai_chat_compat",
-        ),
+        createProviderModelEntry("", undefined, "openai_chat_compat"),
       ];
       setModelProviderGroups(result);
     }
@@ -2831,7 +2816,7 @@ export async function registerPrefsScripts(_window: Window | undefined | null) {
       }
     > = {
       local_openai_compatible: {
-        apiBase: "http://127.0.0.1:11434/v1",
+        apiBase: "http://127.0.0.1:8080/v1",
         defaultModel: "",
         models: [],
       },
@@ -3221,15 +3206,15 @@ export async function registerPrefsScripts(_window: Window | undefined | null) {
   const mineruCloudModelSelect = doc.querySelector(
     `#${config.addonRef}-mineru-cloud-model`,
   ) as HTMLSelectElement | null;
-  const mineruLocalSection = doc.querySelector(
+  const mineruMcpSection = doc.querySelector(
     `#${config.addonRef}-mineru-local-section`,
   ) as HTMLDivElement | null;
-  const mineruLocalApiBaseInput = doc.querySelector(
-    `#${config.addonRef}-mineru-local-api-base`,
-  ) as HTMLInputElement | null;
-  const mineruLocalBackendSelect = doc.querySelector(
-    `#${config.addonRef}-mineru-local-backend`,
+  const mineruMcpTierSelect = doc.querySelector(
+    `#${config.addonRef}-mineru-mcp-tier`,
   ) as HTMLSelectElement | null;
+  const mineruForceOcrSection = doc.querySelector(
+    `#${config.addonRef}-mineru-force-ocr-section`,
+  ) as HTMLDivElement | null;
   const mineruForceOcrInput = doc.querySelector(
     `#${config.addonRef}-mineru-force-ocr`,
   ) as HTMLInputElement | null;
@@ -3286,8 +3271,11 @@ export async function registerPrefsScripts(_window: Window | undefined | null) {
       mineruCloudModelSection.style.display =
         mode === "cloud" ? "flex" : "none";
     }
-    if (mineruLocalSection) {
-      mineruLocalSection.style.display = mode === "local" ? "flex" : "none";
+    if (mineruMcpSection) {
+      mineruMcpSection.style.display = mode === "local" ? "flex" : "none";
+    }
+    if (mineruForceOcrSection) {
+      mineruForceOcrSection.style.display = mode === "cloud" ? "flex" : "none";
     }
   };
   const selectMineruMode = (mode: MineruMode) => {
@@ -3540,27 +3528,14 @@ export async function registerPrefsScripts(_window: Window | undefined | null) {
     });
   }
 
-  if (mineruLocalApiBaseInput) {
-    mineruLocalApiBaseInput.value = getMineruLocalApiBase();
-    const commitMineruLocalApiBase = () => {
-      setMineruLocalApiBase(mineruLocalApiBaseInput.value);
-      mineruLocalApiBaseInput.value = getMineruLocalApiBase();
-    };
-    mineruLocalApiBaseInput.addEventListener(
-      "change",
-      commitMineruLocalApiBase,
-    );
-    mineruLocalApiBaseInput.addEventListener("blur", commitMineruLocalApiBase);
-  }
-
-  if (mineruLocalBackendSelect) {
-    mineruLocalBackendSelect.value = getMineruLocalBackend();
-    mineruLocalBackendSelect.addEventListener("change", () => {
-      const next: MineruLocalBackend = normalizeMineruLocalBackend(
-        mineruLocalBackendSelect.value,
+  if (mineruMcpTierSelect) {
+    mineruMcpTierSelect.value = getMineruMcpTier();
+    mineruMcpTierSelect.addEventListener("change", () => {
+      const next: MineruMcpTier = normalizeMineruMcpTier(
+        mineruMcpTierSelect.value,
       );
-      setMineruLocalBackend(next);
-      mineruLocalBackendSelect.value = next;
+      setMineruMcpTier(next);
+      mineruMcpTierSelect.value = next;
       clearMineruTestStatus();
     });
   }
@@ -3576,17 +3551,13 @@ export async function registerPrefsScripts(_window: Window | undefined | null) {
   if (mineruTestBtn && mineruTestStatus) {
     const runMineruTest = async () => {
       const mode = getSelectedMineruMode();
-      if (mode === "local" && mineruLocalApiBaseInput) {
-        setMineruLocalApiBase(mineruLocalApiBaseInput.value);
-        mineruLocalApiBaseInput.value = getMineruLocalApiBase();
-      }
       mineruTestBtn.disabled = true;
       mineruTestStatus.style.display = "inline";
       mineruTestStatus.textContent = t("Testing…");
       mineruTestStatus.style.color = "var(--fill-secondary, #888)";
       try {
         if (mode === "local") {
-          await testMineruLocalConnection(getMineruLocalApiBase());
+          await testMineruMcpConnection();
         } else {
           const apiKey = getMineruApiKey().trim();
           if (apiKey) {

@@ -451,15 +451,13 @@ const zhCN: Record<string, string> = {
   "MinerU API key required. Add it in Settings.":
     "需要 MinerU API 密钥。请在设置中添加。",
   "Enter your MinerU API key first": "请先输入 MinerU API 密钥",
-  "Use local MinerU server": "使用本地 MinerU 服务",
-  "Local API Base URL": "本地 API URL",
-  "Uses a self-hosted mineru-api server. Test Connection only checks that the server process is reachable.":
-    "使用本地 mineru-api 服务。测试连接仅检查服务进程是否可访问。",
-  Backend: "后端模型",
-  "Switching backend triggers a cold start: the first parse afterwards may take noticeably longer while the model loads.":
-    "切换后端模型会触发冷启动：模型加载后，首次解析可能会明显更慢。",
-  "Note: Pause stops the queue, but an already-running local parse keeps executing on the mineru-api server — it has no cancel endpoint. To abort immediately (e.g. to switch backend right away), restart your mineru-api process manually.":
-    "注意：暂停只会停止队列，但已经在 mineru-api 服务端运行的本地解析仍会继续执行，因为它没有取消接口。若要立刻中止（例如马上切换后端模型），请手动重启 mineru-api 进程。",
+  "Local MCP": "本地 MCP",
+  "Paper Pilot automatically launches the MCP server at ~/.mineru/scripts/mineru_mcp_server.py when needed. No separate MinerU service startup is required. This MCP tool returns Markdown without image files.":
+    "Paper Pilot 会在需要时自动启动 ~/.mineru/scripts/mineru_mcp_server.py 中的 MCP 服务，无需单独启动 MinerU 服务。该 MCP 工具仅返回 Markdown，不包含图片文件。",
+  "Parsing tier": "解析级别",
+  "Selects the tier passed to the configured parse_document MCP tool.":
+    "选择传递给已配置 parse_document MCP 工具的解析级别。",
+  "Parsing with MinerU MCP… (%ss)": "正在通过 MinerU MCP 解析…（%s 秒）",
   "Downloading results…": "正在下载结果…",
   "Extracting files…": "正在提取文件…",
   "Reading PDF file…": "正在读取 PDF 文件…",

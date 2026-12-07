@@ -10,6 +10,7 @@ import {
   DEFAULT_MINERU_FORCE_OCR,
   getMineruApiKey,
   getMineruCloudModel,
+  getMineruMcpTier,
   isMineruForceOcrEnabled,
   getMineruLocalApiBase,
   getMineruLocalBackend,
@@ -19,6 +20,10 @@ import {
   type MineruCloudModel,
   type MineruLocalBackend,
 } from "./mineruConfig";
+import {
+  MineruMcpCancelledError,
+  parseDocumentWithMineruMcp,
+} from "./mineruMcp";
 import { t } from "./i18n";
 import { buildMultipartRequest } from "./multipart";
 
@@ -43,6 +48,7 @@ const REQUEST_TIMEOUT_MS = 60000;
 // explicit abort/pause rather than guessing whether an open request is stuck.
 const LOCAL_PARSE_TIMEOUT_MS = 0;
 const LOCAL_PROGRESS_INTERVAL_MS = 3000;
+const LOCAL_MCP_PROGRESS_INTERVAL_MS = 3000;
 const LOCAL_BUSY_RETRY_DELAYS_MS = [5000, 15000, 30000, 60000, 120000] as const;
 
 export type MinerUExtractedFile = MinerUZipFile;
@@ -1746,14 +1752,40 @@ export async function parsePdfWithMineru(
 ): Promise<MinerUResult> {
   const forceOcr = isMineruForceOcrEnabled();
   if (getMineruMode() === "local") {
-    return parsePdfWithMineruLocal(
-      pdfPath,
-      getMineruLocalApiBase(),
-      getMineruLocalBackend(),
-      onProgress,
-      signal,
-      forceOcr,
-    );
+    const report = (stage: string) => {
+      ztoolkit.log(`MinerU MCP: ${stage}`);
+      onProgress?.(stage);
+    };
+    try {
+      throwIfAborted(signal);
+      report(t("Starting MinerU MCP server…"));
+      const startTime = Date.now();
+      const progressTimer = setInterval(() => {
+        const elapsed = Math.round((Date.now() - startTime) / 1000);
+        report(t("Parsing with MinerU MCP… (%ss)").replace("%s", `${elapsed}`));
+      }, LOCAL_MCP_PROGRESS_INTERVAL_MS);
+      let markdown: string;
+      try {
+        markdown = await parseDocumentWithMineruMcp(
+          pdfPath,
+          getMineruMcpTier(),
+          signal,
+        );
+      } finally {
+        clearInterval(progressTimer);
+      }
+      report(t("MinerU MCP parsing complete"));
+      return { mdContent: markdown, files: [] };
+    } catch (error) {
+      if (
+        error instanceof MineruCancelledError ||
+        error instanceof MineruMcpCancelledError
+      ) {
+        throw new MineruCancelledError();
+      }
+      report(`Error: ${(error as Error).message}`);
+      return null;
+    }
   }
   return parsePdfWithMineruCloud(
     pdfPath,

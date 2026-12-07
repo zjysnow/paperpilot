@@ -301,15 +301,14 @@ export const PROVIDER_PRESETS: ProviderPreset[] = [
   {
     id: "local_openai_compatible",
     label: "Local OpenAI-Compatible",
-    defaultApiBase: "http://127.0.0.1:11434/v1",
+    defaultApiBase: "http://127.0.0.1:8080/v1",
     defaultProtocol: "openai_chat_compat",
     supportedProtocols: ["openai_chat_compat", "responses_api"],
     helperText:
-      "Uses a local OpenAI-compatible API. The API URL and API key can be configured for Ollama, llama.cpp, MLX-LM, Unsloth, or another local server.",
-    matches: makeLocalHostPortMatcher(["11434"]),
+      "Uses a local OpenAI-compatible API. Configure the API URL, API key, and model alias exposed by llama-swap or another compatible server.",
+    matches: makeLocalHostPortMatcher(["8080", "11434"]),
     supportsResponsesEndpoint: true,
     supportsEmbeddings: true,
-    defaultEmbeddingModel: "nomic-embed-text",
   },
 ];
 

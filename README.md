@@ -61,8 +61,8 @@ the toolbar entry focuses it without resetting the active conversation.
 
 The Preferences page intentionally keeps the provider list small:
 
-- **Local OpenAI-Compatible**: a configurable local provider for Ollama,
-  llama.cpp, MLX-LM, Unsloth, and other compatible servers.
+- **Local OpenAI-Compatible**: a configurable local provider for llama.cpp
+  through llama-swap, MLX-LM, Unsloth, and other compatible servers.
 - **Customized**: any compatible OpenAI or gateway endpoint.
 
 The provider implementation also supports the protocols needed by compatible
@@ -92,19 +92,30 @@ retrieval settings inside each published application.
 
 ### Local OpenAI-Compatible
 
-Start Ollama and configure the following in `Preferences -> paperpilot`:
+Start llama-swap and configure the following in `Preferences -> paperpilot`:
 
 | Setting  | Value                            |
 | -------- | -------------------------------- |
 | Provider | `Local OpenAI-Compatible`        |
-| API URL  | `http://127.0.0.1:11434/v1`      |
+| API URL  | `http://127.0.0.1:8080/v1`       |
 | API key  | Empty                            |
 | Model    | Any installed tool-capable model |
 
-The API URL is editable. The default remains Ollama's
-`http://127.0.0.1:11434/v1`; replace it with the `/v1` URL exposed by another
-local server. Select `Responses API` only when that server implements
-`/v1/responses`; otherwise use `OpenAI-Compatible Chat`.
+The API URL is editable. The default is llama-swap's
+`http://127.0.0.1:8080/v1`; replace it with the `/v1` URL exposed by your
+llama-swap configuration or another local server. Set Model to the model alias
+configured in llama-swap. Select `Responses API` only when that server
+implements `/v1/responses`; otherwise use `OpenAI-Compatible Chat`.
+
+## MinerU local MCP
+
+In MinerU preferences, choose **Local MCP** to use the MCP server installed
+under `~/.mineru`. Paper Pilot starts
+`~/.mineru/bin/python ~/.mineru/scripts/mineru_mcp_server.py` on demand and
+calls its `parse_document` tool over stdio; no separate MinerU API service
+needs to be started. The configured MCP tool returns Markdown only, so parsed
+image files are not included in this local mode. Cloud parsing remains
+available separately.
 
 ## Agent Mode
 
