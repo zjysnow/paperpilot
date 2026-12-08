@@ -11,6 +11,7 @@ import { createReadPaperTool } from "./read/readPaper";
 import { createSearchPaperTool } from "./read/searchPaper";
 import { createViewPdfPagesTool } from "./read/viewPdfPages";
 import { createReadAttachmentTool } from "./read/readAttachment";
+import { createPaperChatHistoryTool } from "./read/paperChatHistory";
 import { clearPdfToolCaches } from "./read/pdfToolUtils";
 import { createSearchLiteratureOnlineTool } from "./read/searchLiteratureOnline";
 import { createToolResultReadTool } from "./read/toolResultRead";
@@ -411,6 +412,7 @@ export function createBuiltInToolRegistry(
     deps.zoteroGateway,
     deps.pdfPageService,
   );
+  const paperChatHistory = createPaperChatHistoryTool(deps.zoteroGateway);
   const searchLiterature = createSearchLiteratureOnlineTool(deps.zoteroGateway);
   const applyTags = createApplyTagsTool(deps.zoteroGateway);
   const moveToCollection = createMoveToCollectionTool(deps.zoteroGateway);
@@ -447,6 +449,7 @@ export function createBuiltInToolRegistry(
     }),
   );
   registry.register(libraryRetrieve);
+  registry.register(paperChatHistory);
   registry.register(
     createPaperReadTool(
       deps.pdfService,

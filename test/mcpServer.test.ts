@@ -10,6 +10,7 @@ import {
 } from "../src/agent/mcp/server";
 import { AgentToolRegistry } from "../src/agent/tools/registry";
 import type { AgentToolDefinition } from "../src/agent/types";
+import { createPaperChatHistoryTool } from "../src/agent/tools/read/paperChatHistory";
 
 function parseJsonRpcResponse(response: [number, string, string]) {
   return JSON.parse(response[2]) as Record<string, unknown>;
@@ -64,6 +65,7 @@ describe("Zotero MCP server", function () {
     };
     registry.register(searchTool);
     registry.register(writeTool);
+    registry.register(createPaperChatHistoryTool({} as never, {} as never));
     registry.register({
       spec: {
         name: "paper_learning",
@@ -200,6 +202,9 @@ describe("Zotero MCP server", function () {
         await invoke("tools/list", undefined, scope.token),
       ).result as { tools: Array<{ name: string }> };
       assert.ok(listed.tools.some((tool) => tool.name === "paper_learning"));
+      assert.ok(
+        listed.tools.some((tool) => tool.name === "paper_chat_history"),
+      );
       const before = learningExecutions;
       const denied = parseJsonRpcResponse(
         await invoke(

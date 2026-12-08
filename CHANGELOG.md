@@ -2,6 +2,12 @@
 
 记录 Paper Pilot 项目的功能、修复、重构和测试变更。后续每次修改完成后，将修改内容追加到本文件顶部。
 
+## 2026-12-08 — v1.7.0 Zotero MCP 聊天历史
+
+- 为 Zotero MCP 增加只读 `paper_chat_history` 工具，支持按论文读取关联的 Paper Pilot 聊天记录并按关键词过滤；校验论文属于当前 Zotero library，并限制结果数量。
+- 复用现有 `library_search`、`library_read` 和 `paper_read`，让 MCP 客户端可搜索论文、获取结构化 metadata 与论文正文。
+- 补充 MCP 工具注册、范围校验和聊天记录查询的回归测试，并更新 README 使用说明。
+
 ## 2026-10-09 — v1.5.1 论文学习工作流
 
 - 修复 Linux 上原生选择控件的额外高度：按共享字号显式计算模式控件高度，

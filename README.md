@@ -117,6 +117,15 @@ needs to be started. The configured MCP tool returns Markdown only, so parsed
 image files are not included in this local mode. Cloud parsing remains
 available separately.
 
+## Zotero MCP
+
+Paper Pilot exposes a local, bearer-token-protected Zotero MCP endpoint for
+native Codex and Claude Code integrations. Use `library_search` to find papers,
+`library_read` for structured metadata, and `paper_read` for paper content.
+`paper_chat_history` retrieves saved Paper Pilot conversations for a Zotero
+paper, optionally filtered by a case-insensitive query; results stay within the
+active Zotero library.
+
 ## Agent Mode
 
 Agent Mode is the local orchestration layer around the configured model. It:
