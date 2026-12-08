@@ -698,6 +698,31 @@ const zhCN: Record<string, string> = {
     "可选。留空会自动检测。也可以输入绝对路径，例如 /usr/local/bin/codex 或 ~/.local/bin/codex。",
   "Test connection": "测试连接",
   "Zotero MCP tools": "Zotero MCP 工具",
+  "Zotero MCP Server": "Zotero MCP 服务",
+  MCP: "MCP",
+  "Exposes Zotero library, paper, and chat-history tools to local MCP clients such as VS Code Copilot. Write operations remain protected by Zotero confirmation. Copy the VS Code config, then copy the bearer token into the client prompt. No model-provider API key is needed; the bearer token only authenticates this local endpoint.":
+    "向 VS Code Copilot 等本地 MCP 客户端提供 Zotero 文献库、论文和聊天历史工具。写操作仍受 Zotero 确认保护。复制 VS Code 配置后，再复制 bearer token 并粘贴到客户端提示中。不需要模型服务商 API key；bearer token 仅用于验证本机端点。",
+  "Enable local Zotero MCP server": "启用本机 Zotero MCP 服务",
+  "HTTP endpoint": "HTTP 端点",
+  "Copy VS Code MCP config": "复制 VS Code MCP 配置",
+  "Copy local bearer token": "复制本机 bearer token",
+  "Reset token": "重置 token",
+  "Starting the local MCP server…": "正在启动本机 MCP 服务…",
+  "Stopping the local MCP server…": "正在停止本机 MCP 服务…",
+  "Local MCP server enabled and ready.": "本机 MCP 服务已启用并就绪。",
+  "Local MCP server disabled.": "本机 MCP 服务已停用。",
+  "Could not configure the local MCP server: ": "无法配置本机 MCP 服务：",
+  "VS Code MCP configuration copied. Paste it into your MCP config file.":
+    "已复制 VS Code MCP 配置。请粘贴到 MCP 配置文件中。",
+  "Could not copy the MCP configuration: ": "无法复制 MCP 配置：",
+  "Local bearer token copied. Treat it as a secret.":
+    "已复制本机 bearer token。请将其视为机密信息。",
+  "Could not copy the bearer token: ": "无法复制 bearer token：",
+  "Clipboard is unavailable.": "剪贴板不可用。",
+  "Resetting the token invalidates existing MCP client configurations. Continue?":
+    "重置 token 会使现有 MCP 客户端配置失效。是否继续？",
+  "Local bearer token reset. Copy the new token for your MCP client.":
+    "本机 bearer token 已重置。请复制新 token 到 MCP 客户端配置。",
   "Lets native Codex and Claude Code use a curated local MCP server for Zotero library/PDF reading and guarded Zotero operations. Write and destructive tools still use Zotero confirmation or tool-specific safety checks.":
     "允许原生 Codex 和 Claude Code 使用精选的本地 MCP 服务读取 Zotero 文献库/PDF，并执行受保护的 Zotero 操作。写入和破坏性工具仍会使用 Zotero 确认或工具专属安全检查。",
   "Enable Zotero MCP tools for native Codex and Claude Code turns":

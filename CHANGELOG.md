@@ -2,6 +2,12 @@
 
 记录 Paper Pilot 项目的功能、修复、重构和测试变更。后续每次修改完成后，将修改内容追加到本文件顶部。
 
+## 2026-12-08 — v1.8.0 Zotero MCP 设置
+
+- 增加独立 MCP 设置页，提供 Zotero MCP 服务开关、端点展示、VS Code 配置/本机 bearer token 复制和 token 重置。
+- MCP 启用与 Agent Mode 解耦：单独初始化 MCP 所需工具和存储并注册 HTTP endpoint；保存启用状态后插件启动时恢复，关闭时移除 endpoint。
+- 明确 bearer token 是本地 MCP 访问凭证，不是模型服务商 API key；更新 README 配置说明。
+
 ## 2026-12-08 — v1.7.0 Zotero MCP 聊天历史
 
 - 为 Zotero MCP 增加只读 `paper_chat_history` 工具，支持按论文读取关联的 Paper Pilot 聊天记录并按关键词过滤；校验论文属于当前 Zotero library，并限制结果数量。

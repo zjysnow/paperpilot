@@ -47,6 +47,7 @@ export const ZOTERO_MCP_ENDPOINT_PATH = "/paperpilot/mcp";
 export const ZOTERO_MCP_AUTH_HEADER = "Authorization";
 export const ZOTERO_MCP_SCOPE_HEADER = "X-PaperPilot-Scope";
 export const ZOTERO_MCP_TOKEN_PREF_KEY = `${config.prefsPrefix}.codexZoteroMcpBearerToken`;
+export const ZOTERO_MCP_ENABLED_PREF_KEY = `${config.prefsPrefix}.mcpServerEnabled`;
 
 const SERVER_VERSION = "1.0.0";
 const MCP_PROTOCOL_VERSION = "2025-06-18";
@@ -314,6 +315,19 @@ export function getOrCreateZoteroMcpBearerToken(): string {
   return token;
 }
 
+export function isZoteroMcpServerEnabled(): boolean {
+  const value = getZoteroPrefs()?.get?.(ZOTERO_MCP_ENABLED_PREF_KEY, true);
+  return value === true || value === "true" || value === 1 || value === "1";
+}
+
+export function setZoteroMcpServerEnabledPreference(enabled: boolean): void {
+  const prefs = getZoteroPrefs();
+  if (!prefs?.set) {
+    throw new Error("Zotero preferences are unavailable.");
+  }
+  prefs.set(ZOTERO_MCP_ENABLED_PREF_KEY, enabled, true);
+}
+
 export function resetZoteroMcpBearerToken(): string {
   const token = generateToken();
   getZoteroPrefs()?.set?.(ZOTERO_MCP_TOKEN_PREF_KEY, token, true);
@@ -334,6 +348,32 @@ export function getZoteroHttpPort(): number {
 
 export function getZoteroMcpServerUrl(): string {
   return `http://127.0.0.1:${getZoteroHttpPort()}${ZOTERO_MCP_ENDPOINT_PATH}`;
+}
+
+export function getZoteroMcpVSCodeConfig(): string {
+  return JSON.stringify(
+    {
+      inputs: [
+        {
+          type: "promptString",
+          id: "paperpilot-token",
+          description: "Paper Pilot Zotero MCP bearer token",
+          password: true,
+        },
+      ],
+      servers: {
+        [ZOTERO_MCP_SERVER_NAME]: {
+          type: "http",
+          url: getZoteroMcpServerUrl(),
+          headers: {
+            [ZOTERO_MCP_AUTH_HEADER]: "Bearer ${input:paperpilot-token}",
+          },
+        },
+      },
+    },
+    null,
+    2,
+  );
 }
 
 export function getZoteroMcpAllowedToolNames(): string[] {
@@ -1825,6 +1865,10 @@ async function handleRequest(
  * Call this after the agent subsystem is initialized.
  */
 export function registerMcpServer(deps: McpServerDeps): void {
+  if (!isZoteroMcpServerEnabled()) {
+    unregisterMcpServer();
+    return;
+  }
   const capturedDeps = deps;
   registeredMcpDeps = capturedDeps;
 

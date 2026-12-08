@@ -165,6 +165,13 @@ import {
 import { testMineruConnection } from "../utils/mineruClient";
 import { testMineruMcpConnection } from "../utils/mineruMcp";
 import {
+  getOrCreateZoteroMcpBearerToken,
+  getZoteroMcpServerUrl,
+  getZoteroMcpVSCodeConfig,
+  isZoteroMcpServerEnabled,
+  resetZoteroMcpBearerToken,
+} from "../agent/mcp/server";
+import {
   MINERU_PARSE_FILTERS_CHANGED_EVENT,
   registerMineruManagerScript,
 } from "./mineruManagerScript";
@@ -2513,6 +2520,148 @@ export async function registerPrefsScripts(_window: Window | undefined | null) {
       /* ignore */
     }
   };
+
+  // ── Zotero MCP settings ────────────────────────────────────────
+  const zoteroMcpEnabledInput = doc.querySelector(
+    `#${config.addonRef}-mcp-server-enabled`,
+  ) as HTMLInputElement | null;
+  const zoteroMcpEndpointInput = doc.querySelector(
+    `#${config.addonRef}-mcp-server-endpoint`,
+  ) as HTMLInputElement | null;
+  const zoteroMcpCopyConfigButton = doc.querySelector(
+    `#${config.addonRef}-mcp-copy-vscode-config`,
+  ) as HTMLButtonElement | null;
+  const zoteroMcpCopyTokenButton = doc.querySelector(
+    `#${config.addonRef}-mcp-copy-token`,
+  ) as HTMLButtonElement | null;
+  const zoteroMcpResetTokenButton = doc.querySelector(
+    `#${config.addonRef}-mcp-reset-token`,
+  ) as HTMLButtonElement | null;
+  const zoteroMcpStatus = doc.querySelector(
+    `#${config.addonRef}-mcp-server-status`,
+  ) as HTMLSpanElement | null;
+
+  if (zoteroMcpEndpointInput) {
+    zoteroMcpEndpointInput.value = getZoteroMcpServerUrl();
+  }
+  if (zoteroMcpEnabledInput) {
+    zoteroMcpEnabledInput.checked = isZoteroMcpServerEnabled();
+    const syncZoteroMcpControls = () => {
+      const enabled = zoteroMcpEnabledInput.checked;
+      if (zoteroMcpCopyConfigButton)
+        zoteroMcpCopyConfigButton.disabled = !enabled;
+      if (zoteroMcpCopyTokenButton)
+        zoteroMcpCopyTokenButton.disabled = !enabled;
+      if (zoteroMcpResetTokenButton)
+        zoteroMcpResetTokenButton.disabled = !enabled;
+    };
+    syncZoteroMcpControls();
+    zoteroMcpEnabledInput.addEventListener("change", async () => {
+      zoteroMcpEnabledInput.disabled = true;
+      if (zoteroMcpStatus) {
+        zoteroMcpStatus.textContent = t(
+          zoteroMcpEnabledInput.checked
+            ? "Starting the local MCP server…"
+            : "Stopping the local MCP server…",
+        );
+        zoteroMcpStatus.style.color = "var(--fill-secondary, #888)";
+      }
+      try {
+        const { configureZoteroMcpServer } = await import("../agent");
+        await configureZoteroMcpServer(zoteroMcpEnabledInput.checked);
+        if (zoteroMcpStatus) {
+          zoteroMcpStatus.textContent = t(
+            zoteroMcpEnabledInput.checked
+              ? "Local MCP server enabled and ready."
+              : "Local MCP server disabled.",
+          );
+          zoteroMcpStatus.style.color = "green";
+        }
+      } catch (error) {
+        zoteroMcpEnabledInput.checked = false;
+        if (zoteroMcpStatus) {
+          zoteroMcpStatus.textContent = `${t("Could not configure the local MCP server: ")}${error instanceof Error ? error.message : String(error)}`;
+          zoteroMcpStatus.style.color = "red";
+        }
+        ztoolkit.log("Paper Pilot MCP settings update failed", error);
+      } finally {
+        zoteroMcpEnabledInput.disabled = false;
+        syncZoteroMcpControls();
+      }
+    });
+  }
+
+  const copyMcpValue = async (value: string): Promise<void> => {
+    const win = doc.defaultView;
+    if (win?.navigator?.clipboard?.writeText) {
+      try {
+        await win.navigator.clipboard.writeText(value);
+        return;
+      } catch (error) {
+        ztoolkit.log("Clipboard API could not copy the MCP value", error);
+      }
+    }
+    const helper = (globalThis as any).Components;
+    const clipboard = helper?.classes?.[
+      "@mozilla.org/widget/clipboardhelper;1"
+    ]?.getService?.(helper?.interfaces?.nsIClipboardHelper) as
+      { copyString?: (value: string) => void } | undefined;
+    if (!clipboard?.copyString) {
+      throw new Error(t("Clipboard is unavailable."));
+    }
+    clipboard.copyString(value);
+  };
+
+  zoteroMcpCopyConfigButton?.addEventListener("click", async () => {
+    try {
+      await copyMcpValue(getZoteroMcpVSCodeConfig());
+      if (zoteroMcpStatus) {
+        zoteroMcpStatus.textContent = t(
+          "VS Code MCP configuration copied. Paste it into your MCP config file.",
+        );
+        zoteroMcpStatus.style.color = "green";
+      }
+    } catch (error) {
+      if (zoteroMcpStatus) {
+        zoteroMcpStatus.textContent = `${t("Could not copy the MCP configuration: ")}${error instanceof Error ? error.message : String(error)}`;
+        zoteroMcpStatus.style.color = "red";
+      }
+    }
+  });
+  zoteroMcpCopyTokenButton?.addEventListener("click", async () => {
+    try {
+      await copyMcpValue(getOrCreateZoteroMcpBearerToken());
+      if (zoteroMcpStatus) {
+        zoteroMcpStatus.textContent = t(
+          "Local bearer token copied. Treat it as a secret.",
+        );
+        zoteroMcpStatus.style.color = "green";
+      }
+    } catch (error) {
+      if (zoteroMcpStatus) {
+        zoteroMcpStatus.textContent = `${t("Could not copy the bearer token: ")}${error instanceof Error ? error.message : String(error)}`;
+        zoteroMcpStatus.style.color = "red";
+      }
+    }
+  });
+  zoteroMcpResetTokenButton?.addEventListener("click", () => {
+    if (
+      !doc.defaultView?.confirm(
+        t(
+          "Resetting the token invalidates existing MCP client configurations. Continue?",
+        ),
+      )
+    ) {
+      return;
+    }
+    resetZoteroMcpBearerToken();
+    if (zoteroMcpStatus) {
+      zoteroMcpStatus.textContent = t(
+        "Local bearer token reset. Copy the new token for your MCP client.",
+      );
+      zoteroMcpStatus.style.color = "green";
+    }
+  });
 
   // ── Notes Directory settings ─────────────────────────────────────
   {

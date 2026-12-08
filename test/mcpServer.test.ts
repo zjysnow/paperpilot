@@ -1,11 +1,15 @@
 import { strict as assert } from "node:assert";
 import {
   getOrCreateZoteroMcpBearerToken,
+  getZoteroMcpVSCodeConfig,
   invokeRegisteredZoteroMcpEndpoint,
+  isZoteroMcpServerEnabled,
   registerMcpServer,
   registerScopedZoteroMcpScope,
   unregisterMcpServer,
   ZOTERO_MCP_AUTH_HEADER,
+  ZOTERO_MCP_ENABLED_PREF_KEY,
+  ZOTERO_MCP_ENDPOINT_PATH,
   ZOTERO_MCP_SCOPE_HEADER,
 } from "../src/agent/mcp/server";
 import { AgentToolRegistry } from "../src/agent/tools/registry";
@@ -23,6 +27,7 @@ describe("Zotero MCP server", function () {
   let learningExecutions = 0;
 
   before(function () {
+    preferences.set(ZOTERO_MCP_ENABLED_PREF_KEY, true);
     (globalThis as Record<string, unknown>).Zotero = {
       Prefs: {
         get: (key: string) => preferences.get(key),
@@ -134,6 +139,40 @@ describe("Zotero MCP server", function () {
       "application/json",
       JSON.stringify({ error: "unauthorized" }),
     ]);
+  });
+
+  it("provides an HTTP config template and gates endpoint registration", function () {
+    const config = JSON.parse(getZoteroMcpVSCodeConfig()) as {
+      servers: Record<
+        string,
+        { type: string; url: string; headers: Record<string, string> }
+      >;
+    };
+    assert.equal(config.servers.paperpilot.type, "http");
+    assert.equal(
+      config.servers.paperpilot.url,
+      "http://127.0.0.1:23119/paperpilot/mcp",
+    );
+    assert.equal(
+      config.servers.paperpilot.headers.Authorization,
+      "Bearer ${input:paperpilot-token}",
+    );
+
+    preferences.set(ZOTERO_MCP_ENABLED_PREF_KEY, false);
+    assert.equal(isZoteroMcpServerEnabled(), false);
+    registerMcpServer({ toolRegistry: registry, zoteroGateway: {} as never });
+    assert.equal(
+      (Zotero as unknown as { Server: { Endpoints: Record<string, unknown> } })
+        .Server.Endpoints[ZOTERO_MCP_ENDPOINT_PATH],
+      undefined,
+    );
+
+    preferences.set(ZOTERO_MCP_ENABLED_PREF_KEY, true);
+    registerMcpServer({ toolRegistry: registry, zoteroGateway: {} as never });
+    assert.ok(
+      (Zotero as unknown as { Server: { Endpoints: Record<string, unknown> } })
+        .Server.Endpoints[ZOTERO_MCP_ENDPOINT_PATH],
+    );
   });
 
   it("requires valid scopes and keeps reads within the registered scope", async function () {

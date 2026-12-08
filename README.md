@@ -119,12 +119,16 @@ available separately.
 
 ## Zotero MCP
 
-Paper Pilot exposes a local, bearer-token-protected Zotero MCP endpoint for
-native Codex and Claude Code integrations. Use `library_search` to find papers,
-`library_read` for structured metadata, and `paper_read` for paper content.
-`paper_chat_history` retrieves saved Paper Pilot conversations for a Zotero
-paper, optionally filtered by a case-insensitive query; results stay within the
-active Zotero library.
+Enable **Zotero MCP Server** in the MCP tab of Paper Pilot preferences to
+expose a local, bearer-token-protected HTTP MCP endpoint. The settings show the
+endpoint and can copy a VS Code configuration and its local access token. No
+model-provider API key is required; the bearer token only authenticates local
+clients. Keep it secret and do not commit it to a workspace config.
+
+Use `library_search` to find papers, `library_read` for structured metadata,
+and `paper_read` for paper content. `paper_chat_history` retrieves saved Paper
+Pilot conversations for a Zotero paper, optionally filtered by a
+case-insensitive query; results stay within the active Zotero library.
 
 ## Agent Mode
 

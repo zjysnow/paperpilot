@@ -141,6 +141,15 @@ function scheduleMineruAutoWatchRegistration(): void {
   });
 }
 
+function scheduleZoteroMcpServerInitialization(): void {
+  runDeferredStartupTask("Zotero MCP server", async () => {
+    const { isZoteroMcpServerEnabled } = await import("./agent/mcp/server");
+    if (!isZoteroMcpServerEnabled()) return;
+    const { configureZoteroMcpServer } = await import("./agent");
+    await configureZoteroMcpServer(true);
+  });
+}
+
 function scheduleDeferredStartupWork(
   readiness: ConversationStoreReadiness,
 ): void {
@@ -152,6 +161,7 @@ function scheduleDeferredStartupWork(
   scheduleConversationIntegrityAudit();
   scheduleAttachmentMaintenance();
   scheduleMineruAutoWatchRegistration();
+  scheduleZoteroMcpServerInitialization();
 }
 
 async function onStartup() {

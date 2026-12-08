@@ -12,7 +12,12 @@ import { initAgentEvidenceStore } from "./context/cacheManagement";
 import { initAgentCoverageStore } from "./context/coverageLedger";
 import { createAgentModelAdapter } from "./model/factory";
 import { createBuiltInActionRegistry, type ActionRegistry } from "./actions";
-import { registerMcpServer, unregisterMcpServer } from "./mcp/server";
+import {
+  isZoteroMcpServerEnabled,
+  registerMcpServer,
+  setZoteroMcpServerEnabledPreference,
+  unregisterMcpServer,
+} from "./mcp/server";
 import type {
   AgentConfirmationResolution,
   AgentEvent,
@@ -25,6 +30,9 @@ import { initUserSkills, loadUserSkills } from "./skills/userSkills";
 let runtime: AgentRuntime | null = null;
 let runtimeInitTask: Promise<AgentRuntime> | null = null;
 let agentLifecycleGeneration = 0;
+let agentStoresInitTask: Promise<void> | null = null;
+let agentSkillsInitTask: Promise<void> | null = null;
+let toolRegistryInitTask: Promise<void> | null = null;
 let _actionRegistry: ActionRegistry | null = null;
 let _toolRegistry: ReturnType<typeof createBuiltInToolRegistry> | null = null;
 
@@ -56,14 +64,7 @@ function createToolRegistry(zoteroGateway: ZoteroGateway) {
   });
 }
 
-async function createAgentSubsystemRuntime(
-  generation: number,
-): Promise<AgentRuntime> {
-  // Skills are shared by the built-in agent runtime and provider-backed
-  // runtimes such as GitHub Copilot. Load them before any turn can be sent.
-  await initUserSkills();
-  assertAgentInitCurrent(generation);
-  setUserSkills(await loadUserSkills());
+async function initializeAgentStores(generation: number): Promise<void> {
   await initAgentTraceStore();
   assertAgentInitCurrent(generation);
   await initConversationMemoryStore();
@@ -76,9 +77,70 @@ async function createAgentSubsystemRuntime(
   assertAgentInitCurrent(generation);
   await initAgentCoverageStore();
   assertAgentInitCurrent(generation);
+}
 
+function ensureAgentStores(generation: number): Promise<void> {
+  if (!agentStoresInitTask) {
+    const task = initializeAgentStores(generation);
+    agentStoresInitTask = task;
+    void task.catch(() => {
+      if (agentStoresInitTask === task) agentStoresInitTask = null;
+    });
+  }
+  return agentStoresInitTask;
+}
+
+async function initializeAgentSkills(generation: number): Promise<void> {
+  await initUserSkills();
+  assertAgentInitCurrent(generation);
+  setUserSkills(await loadUserSkills());
+}
+
+function ensureAgentSkills(generation: number): Promise<void> {
+  if (!agentSkillsInitTask) {
+    const task = initializeAgentSkills(generation);
+    agentSkillsInitTask = task;
+    void task.catch(() => {
+      if (agentSkillsInitTask === task) agentSkillsInitTask = null;
+    });
+  }
+  return agentSkillsInitTask;
+}
+
+async function initializeToolRegistry(generation: number): Promise<void> {
+  await ensureAgentStores(generation);
+  assertAgentInitCurrent(generation);
   const zoteroGateway = new ZoteroGateway();
   const toolRegistry = createToolRegistry(zoteroGateway);
+  assertAgentInitCurrent(generation);
+  _zoteroGateway = zoteroGateway;
+  _toolRegistry = toolRegistry;
+}
+
+function ensureToolRegistry(generation: number): Promise<void> {
+  if (_toolRegistry && _zoteroGateway) return Promise.resolve();
+  if (!toolRegistryInitTask) {
+    const task = initializeToolRegistry(generation);
+    toolRegistryInitTask = task;
+    void task.catch(() => {
+      if (toolRegistryInitTask === task) toolRegistryInitTask = null;
+    });
+  }
+  return toolRegistryInitTask;
+}
+
+async function createAgentSubsystemRuntime(
+  generation: number,
+): Promise<AgentRuntime> {
+  await Promise.all([
+    ensureAgentSkills(generation),
+    ensureToolRegistry(generation),
+  ]);
+  assertAgentInitCurrent(generation);
+  const toolRegistry = _toolRegistry;
+  if (!toolRegistry) {
+    throw new Error("Agent tool registry is unavailable after initialization.");
+  }
   const nextRuntime = new AgentRuntime({
     registry: toolRegistry,
     adapterFactory: (request) => createAgentModelAdapter(request),
@@ -86,14 +148,12 @@ async function createAgentSubsystemRuntime(
   const actionRegistry = createBuiltInActionRegistry();
 
   assertAgentInitCurrent(generation);
-  registerMcpServer({
-    toolRegistry,
-    zoteroGateway,
-  });
-
-  assertAgentInitCurrent(generation);
-  _zoteroGateway = zoteroGateway;
-  _toolRegistry = toolRegistry;
+  if (isZoteroMcpServerEnabled() && _zoteroGateway) {
+    registerMcpServer({
+      toolRegistry,
+      zoteroGateway: _zoteroGateway,
+    });
+  }
   runtime = nextRuntime;
   _actionRegistry = actionRegistry;
 
@@ -117,10 +177,40 @@ export async function initAgentSubsystem(): Promise<AgentRuntime> {
   return runtimeInitTask;
 }
 
+export async function configureZoteroMcpServer(
+  enabled: boolean,
+): Promise<void> {
+  setZoteroMcpServerEnabledPreference(enabled);
+  if (!enabled) {
+    unregisterMcpServer();
+    return;
+  }
+
+  try {
+    const generation = agentLifecycleGeneration;
+    await ensureToolRegistry(generation);
+    assertAgentInitCurrent(generation);
+    if (!_toolRegistry || !_zoteroGateway) {
+      throw new Error("MCP tool dependencies were not initialized.");
+    }
+    registerMcpServer({
+      toolRegistry: _toolRegistry,
+      zoteroGateway: _zoteroGateway,
+    });
+  } catch (error) {
+    setZoteroMcpServerEnabledPreference(false);
+    unregisterMcpServer();
+    throw error;
+  }
+}
+
 export function shutdownAgentSubsystem(): void {
   agentLifecycleGeneration += 1;
   unregisterMcpServer();
   runtimeInitTask = null;
+  agentStoresInitTask = null;
+  agentSkillsInitTask = null;
+  toolRegistryInitTask = null;
   _actionRegistry = null;
   _toolRegistry = null;
   runtime = null;

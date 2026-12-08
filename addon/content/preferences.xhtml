@@ -105,6 +105,22 @@
           >Agent</html:button
         >
         <html:button
+          data-pref-tab="mcp"
+          type="button"
+          style="
+            flex: 1;
+            padding: 6px 0;
+            font-size: 12px;
+            font-weight: 500;
+            border: none;
+            border-radius: 6px;
+            background: transparent;
+            color: var(--fill-secondary, #888);
+            cursor: pointer;
+          "
+          >MCP</html:button
+        >
+        <html:button
           data-pref-tab="mineru"
           type="button"
           style="
@@ -1359,6 +1375,115 @@
               ></html:span>
             </html:div>
           </html:div>
+        </html:div>
+      </html:div>
+
+      <!-- ═══ Tab: Zotero MCP ═══ -->
+      <html:div
+        id="__addonRef__-pref-panel-mcp"
+        data-pref-panel="mcp"
+        style="display: none; flex-direction: column; gap: 18px"
+      >
+        <html:div
+          style="
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+            padding: 12px;
+            border: 1px solid var(--stroke-secondary, #c8c8c8);
+            border-radius: 8px;
+          "
+        >
+          <html:span style="font-weight: 700; font-size: 13px"
+            >Zotero MCP Server</html:span
+          >
+          <html:span
+            style="
+              font-size: 11px;
+              color: var(--fill-secondary, #888);
+              line-height: 1.5;
+            "
+          >
+            Exposes Zotero library, paper, and chat-history tools to local MCP
+            clients such as VS Code Copilot. Write operations remain protected
+            by Zotero confirmation. Copy the VS Code config, then copy the
+            bearer token into the client prompt. No model-provider API key is
+            needed; the bearer token only authenticates this local endpoint.
+          </html:span>
+          <html:label
+            style="
+              display: inline-flex;
+              align-items: center;
+              gap: 8px;
+              font-weight: 600;
+              font-size: 12px;
+              color: var(--fill-primary, inherit);
+            "
+          >
+            <html:input
+              id="__addonRef__-mcp-server-enabled"
+              type="checkbox"
+            ></html:input>
+            Enable local Zotero MCP server
+          </html:label>
+          <html:div style="display: flex; flex-direction: column; gap: 4px">
+            <html:label
+              for="__addonRef__-mcp-server-endpoint"
+              style="
+                display: block;
+                font-weight: 600;
+                font-size: 12px;
+                color: var(--fill-primary, inherit);
+              "
+              >HTTP endpoint</html:label
+            >
+            <html:input
+              id="__addonRef__-mcp-server-endpoint"
+              type="text"
+              readonly="readonly"
+              spellcheck="false"
+              style="
+                width: 100%;
+                padding: 6px 10px;
+                font-size: 12px;
+                border: 1px solid var(--stroke-secondary, #c8c8c8);
+                border-radius: 6px;
+                box-sizing: border-box;
+                background: Field;
+                color: FieldText;
+              "
+            ></html:input>
+          </html:div>
+          <html:div style="display: flex; gap: 8px; flex-wrap: wrap">
+            <html:button
+              id="__addonRef__-mcp-copy-vscode-config"
+              type="button"
+              style="padding: 5px 10px; font-size: 11px"
+              >Copy VS Code MCP config</html:button
+            >
+            <html:button
+              id="__addonRef__-mcp-copy-token"
+              type="button"
+              style="padding: 5px 10px; font-size: 11px"
+              >Copy local bearer token</html:button
+            >
+            <html:button
+              id="__addonRef__-mcp-reset-token"
+              type="button"
+              style="padding: 5px 10px; font-size: 11px; color: #dc2626"
+              >Reset token</html:button
+            >
+          </html:div>
+          <html:span
+            id="__addonRef__-mcp-server-status"
+            role="status"
+            aria-live="polite"
+            style="
+              font-size: 10.5px;
+              color: var(--fill-secondary, #888);
+              line-height: 1.4;
+            "
+          ></html:span>
         </html:div>
       </html:div>
 
