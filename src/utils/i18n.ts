@@ -14,10 +14,11 @@
 
 const zhCN: Record<string, string> = {
   "Learning mode": "学习模式",
-  Normal: "普通",
-  Guide: "导览",
-  Tutor: "导师",
-  "Select a paper to use Guide or Tutor": "选择一篇论文后使用导览或导师模式",
+  Normal: "普通问答",
+  Guide: "论文导读",
+  Tutor: "互动学习",
+  "Select a paper to use Guide or Tutor":
+    "选择一篇论文后使用论文导读或互动学习模式",
   "Failed to load learning mode": "加载学习模式失败",
   "Failed to save learning mode": "保存学习模式失败",
   "Automatically sync learning progress to notes": "自动将学习进度同步到笔记",
