@@ -70,9 +70,10 @@ unambiguous target metric.
    /write-note Create an evidence-based reading note and save it to Obsidian.
    ```
 
-3. Review the generated note before approving the file write. It includes
-   stable identifiers, a reading status, evidence classification, unresolved
-   details, and a reproduction-decision section.
+3. Review the generated note before approving the file write. The paper page
+   is a learning workspace, not a chat-summary archive: it separates your own
+   current explanation from source evidence, questions, AI feedback, and
+   dated learning-log entries. Personal explanations are not inferred by AI.
 4. Decide whether to reproduce, reimplement, audit, or defer the paper.
 5. If reproduction is justified, ask:
 
@@ -106,7 +107,21 @@ overloading the workflow status. For additional tags, use lowercase
 `domain/`, `method/`, `dataset/`, and `status/` namespaces. A `status/...` tag
 must match the note's `status` frontmatter.
 
-## 6. Operating rules
+## 6. Continue learning across sessions
+
+- Keep one stable full-paper note per paper; the filename uses the citekey when
+  available, otherwise the paper title. Do not make a new dated copy for each
+  study session.
+- On a later day, append a dated entry under `Learning log`. Keep earlier
+  attempts so you can see how your understanding changed.
+- Revise `My current understanding` only after you have tried to explain the
+  idea yourself and confirmed the new wording. Keep AI feedback labeled as
+  feedback, not as your own explanation.
+- Create a separate concept note only when an idea is useful across papers.
+  Link supporting and contrasting papers with `[[wikilinks]]` and record
+  evidence locations.
+
+## 7. Operating rules
 
 - Keep PDFs and citation records in Zotero. Link them from notes; do not copy
   PDFs into the Vault by default.
@@ -118,13 +133,15 @@ must match the note's `status` frontmatter.
 - Treat every generated write, command, package installation, and Git commit
   as reviewable. Approval is not a substitute for checking paths and content.
 
-## 7. Optional reusable templates
+## 8. Optional reusable templates
 
 Copy the following files into your own Vault or paper workspace before the
 first pilot:
 
 - [`obsidian-research-dashboard.md`](templates/obsidian-research-dashboard.md)
   provides a manual dashboard and optional Dataview queries.
+- [`obsidian-paper-learning-note.md`](templates/obsidian-paper-learning-note.md)
+  provides a learning-first paper page with an append-only session log.
 - [`obsidian-concept-note.md`](templates/obsidian-concept-note.md) keeps
   durable, cross-paper ideas separate from paper-specific reading notes.
 - [`reproduction-project/`](templates/reproduction-project/) provides an

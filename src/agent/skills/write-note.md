@@ -1,7 +1,7 @@
 ---
 id: write-note
 description: Write a long-form reading or literature note for a specific paper, saved as a Zotero note or Markdown file. Use ONLY when the user explicitly asks to write, draft, or edit a note.
-version: 9
+version: 10
 contexts: any
 activation: auto
 match: /\b(create|make|write|draft|generate)\b.*\b(note|summary note|reading note|notes?)\b.*\b(for|from|about|on)\b.*\b(paper|article|this)\b/i
@@ -77,6 +77,18 @@ BibTeX is not installed), reference papers in prose instead
 For **Zotero notes** (`note_write`): omit the YAML frontmatter block entirely. Use only the heading and section structure.
 
 For **file-based notes** (`file_io`): include the full template with YAML frontmatter.
+For a full-paper note in Obsidian, use one stable file per paper and update it
+across learning sessions; do not create a new dated paper summary each day.
+Before writing, read the target file completely. If the read returns
+`nextOffset`, continue reading chunks until the end; never rewrite a truncated
+file. If it exists, preserve its hand-written content, append a dated entry to
+`## Learning log`, and update `## My current understanding` only when the user
+explicitly confirms the revised wording. Add the log section at the end if it
+does not exist. Create an entry only for a meaningful session the user wants to
+capture; do not add empty daily entries or turn ordinary chat into notes. A
+clear not-found result means the file is new only when the user requested a new
+note; when continuing, ask for the prior note path. For any other read error,
+stop and report it instead of treating the file as new.
 
 ## Note template
 
@@ -107,35 +119,35 @@ tags: [zotero, paper-note]
 
 # {{paperTitle}}
 
-## Summary
-Brief overview of the paper's main contribution and what problem it addresses.
+## Why I'm reading this
+- Question or decision I want this paper to help with:
 
-## Key Findings
-- The most important results, conclusions, or contributions of the paper.
+## My current understanding
+> My current explanation, in my own words:
 
-## Methodology
-Summary of the research methodology, experimental setup, or analytical approach.
+## Evidence anchors
+### Supported claims
+- Claim worth revisiting:
+  - Evidence: section, page, figure/table, or a Zotero citation.
+  - What it supports, and what it does not establish:
 
-## Evidence and Open Questions
-### Confirmed
-- Claim supported by the paper.
-  - Evidence: section, page, figure/table, or a short source passage.
+### Interpretations and uncertainties
+- Clearly label inference, assumptions, and details that still need checking.
 
-### Inferred or Assumed
-- Clearly label any interpretation, missing implementation detail, or
-  reproduction choice that is not directly supported by the paper.
+## Questions and next steps
+- [ ] Open question or next reading/experiment:
 
-### Unresolved
-- Open questions that require further reading, author code, or an experiment.
+## Related concepts
+- [[Concept note]] — how this paper connects to the concept.
 
-## Reproduction
+## Learning log (append-only)
+Add a dated subsection only for a meaningful session the user wants to capture.
+
+## Reproduction (only if relevant)
 - Decision: defer
 - Target result: not set
 - Success tolerance: not set
-- Constraints: data, license, compute, and implementation details to verify
-
-## My Notes
-Personal thoughts, critiques, open questions, and connections to other work.
+- Constraints to verify: data, license, compute, and implementation details
 
 ## References
 {{fullCitation}}
@@ -175,19 +187,27 @@ tags: [concept-note]
 # {{conceptTitle}}
 
 ## Definition
-What the concept means in this research context.
+Define the concept in your own words, including when it is useful and what it
+does not mean.
+
+## Why It Matters
+- What this concept helps explain or decide:
 
 ## Supported By
-- [[{{paperNoteTitle}}]] — the evidence or result that supports this concept.
+- [[{{paperNoteTitle}}]] — claim and precise evidence location; state what the
+  evidence supports without turning association into causation.
 
 ## Contrasting Evidence and Limitations
-- Findings, conditions, or limitations that qualify the concept.
+- Counterexamples, boundary conditions, or findings that qualify this model.
 
 ## Open Questions
 - What remains uncertain or needs validation.
 
-## Related Concepts
+## Connections
 - [[{{relatedConceptTitle}}]]
+
+## Recall Prompt
+- Question to answer from memory before rereading:
 ```
 
 ### How to apply the template
@@ -197,10 +217,30 @@ What the concept means in this research context.
   create one from a single unsupported claim. Link each supporting paper note
   in `## Supported By`; include contrasting evidence or limitations when they
   are available.
+- Keep the user's own explanation distinct from AI feedback and source claims.
+  Do not fill personal-reflection prompts with inferred user thoughts.
+- For an existing Obsidian paper note, append one dated learning-log entry per
+  meaningful session the user wants to capture. Preserve earlier entries and
+  manual text. Only revise the current-understanding section after the user
+  confirms the new wording; never silently replace the whole note with a fresh
+  summary or add empty entries.
+- Format each learning-log subsection as `### YYYY-MM-DD · learning target`,
+  with bullets for the user's initial explanation, confusion, checked evidence,
+  labeled AI feedback, the user's revised explanation, a closed-book recall
+  prompt, and next step. Include only fields supported by the conversation.
+- Use one stable file for a full-paper note: `{citekey}.md` when a citekey is
+  available, otherwise `{papertitle}.md`. Put session dates in learning-log
+  headings, not in this filename. Use a subtopic filename only for a genuinely
+  separate note; add a date only when the user explicitly requests a snapshot.
 - For **general notes**, `{{noteTitle}}` is the review topic or user-provided title. Use the same value in both `title:` frontmatter and `# heading`.
-- **Filename and `title:` are independent fields.** The filename uses its own three-part pattern (see Step 4b) that MAY include the note subtopic and date; frontmatter `title:` never does. Never copy any part of the filename into `title:`.
+- **Filename and `title:` are independent fields.** The filename follows the
+  stable paper-note or general-note pattern in Step 4b; frontmatter `title:`
+  remains the full paper or user-provided note title. Never copy the date or a
+  subtopic into `title:`.
 - Fill in `{{created}}` with today's date in YYYY-MM-DD format. This is when the note was created, not when the paper was published (that's the `year` field).
-- Use the current local date from the runtime platform section for `{{created}}` and filename `{date}`. Do not call `run_command` just to retrieve the date/time.
+- Use the current local date from the runtime platform section for `{{created}}`
+  and dated learning-log headings or general-note filenames. Do not call
+  `run_command` just to retrieve the date/time.
 - **Required fields that must always be present**: `title`, `status`,
   `project_path`, `created`, and `tags`. `status` starts as `reading`;
   `project_path` starts as an empty string until a reproduction project exists.
@@ -218,10 +258,10 @@ What the concept means in this research context.
 - **Tag namespaces**: use stable, lowercase namespaces for any additional
   tags: `domain/`, `method/`, `dataset/`, and `status/`. Do not add a
   `status/...` tag that disagrees with the `status` frontmatter field.
-- **Evidence format**: every item under `### Confirmed` must include an
+- **Evidence format**: every item under `### Supported claims` must include an
   `Evidence:` child line naming a page, section, figure/table, or brief source
   passage. Numerical claims require a source anchor; if one is unavailable,
-  put the claim under `### Inferred or Assumed` or `### Unresolved` instead.
+  put the claim under `### Interpretations and uncertainties` instead.
 - When a project exists, set `project_path` only to the exact configured
   paper-workspace path. Do not create the project or guess a path solely to
   fill the frontmatter.
@@ -237,14 +277,18 @@ What the concept means in this research context.
    field.
 4. `created:` is today's date in YYYY-MM-DD.
 5. `tags:` is present.
-6. You identified the `{notetitle}` subtopic (figure label, section name, topic) separately — it goes into the filename in Step 4b, never into `title:`.
-7. `## Evidence and Open Questions` separates confirmed facts from inferences,
-   assumptions, and unresolved details.
-8. Every confirmed claim has an `Evidence:` line; numerical claims have a
+6. You identified any `{notetitle}` subtopic separately — use it only for a
+   genuinely separate note filename, never for a continuing full-paper note or
+   the frontmatter `title:`.
+7. `## Evidence anchors` separates source-supported claims from interpretations
+   and uncertainties.
+8. Every supported claim has an `Evidence:` line; numerical claims have a
    page, section, figure/table, or source-passage anchor.
-9. `## References` is populated with a full human-readable citation for the
-   paper (or the first cited paper). No bare `[@]`, no empty brackets, no
-   placeholder text.
+9. User-reflection sections contain only user-provided or user-confirmed text;
+   AI feedback is clearly labeled and dated learning entries are append-only.
+10. `## References` is populated with a full human-readable citation for the
+    paper (or the first cited paper). No bare `[@]`, no empty brackets, no
+    placeholder text.
 
 ### Step 3 — Include figures
 
@@ -348,31 +392,53 @@ Do NOT fall back to MinerU source images, `file:///`, absolute paths, or any of 
 - The `Default target path` is the already-resolved directory for default file notes. When the user doesn't specify another folder, use `Default target path/<filename>.md` directly. Do not append the default folder to the default target path again.
 - The default folder is used when the user doesn't specify a folder. If the user specifies a different folder, write there instead.
 
-**Filename pattern (default):** `{papertitle}-{notetitle}-{date}.md`
+**Filename pattern (default):**
 
-Three components, joined by single hyphens:
+- Full-paper learning note: `{citekey}.md` when available, otherwise
+  `{papertitle}.md`. Reuse this same file across sessions.
+- A separate subtopic note: `{citekey-or-papertitle}-{notetitle}.md`.
+- General/non-paper note: `{notetitle}-{date}.md`.
+- Add a date to a paper-note filename only when the user explicitly requests a
+  dated snapshot; ordinary follow-up learning belongs in the existing note's
+  append-only learning log.
 
-- **`{papertitle}`** — sanitized paper title from Zotero metadata (paper notes only). For general/non-paper notes, **omit this component entirely** along with the hyphen that would follow it.
-- **`{notetitle}`** — the specific aspect or subtopic the note covers. Derive it from the user's request:
+Components are sanitized as follows:
+
+- **`{citekey}`** — use the exact non-empty citation key from Zotero metadata.
+- **`{papertitle}`** — sanitized paper title from Zotero metadata.
+- **`{notetitle}`** — the specific aspect or topic. For a full-paper note,
+  omit it. For a separate note, derive it from the user's request:
   - "notes on figure 1" / "summarize figure 3" → `figure-1` / `figure-3`
   - "methodology summary" / "methods notes" → `methodology`
   - "discussion notes" / "notes on the discussion" → `discussion`
   - "key findings" / "summarize the findings" → `key-findings`
-  - "summarize this paper" / "reading notes for this paper" (no specific aspect) → **omit `{notetitle}` entirely**, along with the hyphen that would precede it.
-- **`{date}`** — today's date in `YYYY-MM-DD`. This is the same value you write into frontmatter `created:` — reuse it, don't look up a different date.
+- **`{date}`** — today's date in `YYYY-MM-DD`; use in general-note filenames
+  or an explicitly requested snapshot, not in a continuing paper note.
 
 **Sanitizer for each component** — lowercase, replace any run of non-alphanumeric characters with a single hyphen, strip leading/trailing hyphens, collapse consecutive hyphens to one, trim each component to ~80 characters.
 
-**Never double up hyphens** when a component is omitted. `{papertitle}--{date}.md` is wrong; the correct form is `{papertitle}-{date}.md`.
+**Never double up hyphens** when a component is omitted.
+
+**Existing paper note update:** Before writing a full-paper note, read its
+stable target path with `file_io({ action:'read', filePath })`. Read all chunks
+if the response includes `nextOffset`. If it exists, append a dated entry to
+its `## Learning log` while preserving all existing content; do not create a
+second dated file. If the read reports a clear not-found error, create the
+initial note only when the user requested a new note. If the user asked to
+continue learning and the stable file is missing, ask for the existing note
+path rather than silently creating a duplicate. For permission, decoding, or
+other read errors, stop and report the error. Never fill the user's own
+explanation from model inference; update it only with explicit user
+confirmation.
 
 **Worked examples:**
 
-| User request                                           | Filename                                                                 |
-| ------------------------------------------------------ | ------------------------------------------------------------------------ |
-| "summary notes about figure 1 to my obsidian note"     | `stable-and-dynamic-coding-for-working-memory-figure-1-2026-04-16.md`    |
-| "create a reading note for this paper"                 | `stable-and-dynamic-coding-for-working-memory-2026-04-16.md`             |
-| "methodology summary"                                  | `stable-and-dynamic-coding-for-working-memory-methodology-2026-04-16.md` |
-| "literature review on working memory" (non-paper note) | `literature-review-on-working-memory-2026-04-16.md`                      |
+| User request                                           | Filename                                                   |
+| ------------------------------------------------------ | ---------------------------------------------------------- |
+| "summary notes about figure 1 to my obsidian note"     | `stable-and-dynamic-coding-for-working-memory-figure-1.md` |
+| "create a reading note for this paper"                 | `stable-and-dynamic-coding-for-working-memory.md`          |
+| "continue my notes on this paper"                      | Reuse existing note; append today's learning-log entry     |
+| "literature review on working memory" (non-paper note) | `literature-review-on-working-memory-2026-04-16.md`        |
 
 **Writing steps:**
 
@@ -407,7 +473,8 @@ Any placeholder the user writes (`{citekey}`, `{firstauthor}`, `{year}`, `{doi}`
 ### Key rules
 
 - **Never** output the full note text in chat. Always use `note_write` or `file_io`.
-- Use the note template above — frontmatter is locked to the 7 fields shown; do not add or remove fields.
+- Use the note template above — file-based paper frontmatter is locked to the
+  10 fields shown; do not add or remove fields.
 - Use `[@citekey]` Pandoc syntax inline **only when `citekey` is non-empty**. When `citekey` is missing/empty, reference in prose (`First-Author et al. (Year)`) and rely on the full citation in `## References`. **Never emit `[@]`.** Adapt citation syntax to the target format (e.g., `[cite:@citekey]` for Org-mode) when citekey exists.
 - Use the native path separator provided in the runtime platform section. Never mix separators.
 - If the user has replaced this skill's managed block with their own customization (either by editing the block directly or by writing their own template outside the MANAGED markers), follow their customization instead of the defaults above.

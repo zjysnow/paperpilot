@@ -57,6 +57,13 @@ export default defineConfig({
     waitForPlugin: `() => Zotero.${pkg.config.addonInstance}.data.initialized`,
   },
 
+  release: {
+    bumpp: {
+      commit:
+        "chore(publish): release v%s\n\nCo-authored-by: Copilot <223556219+Copilot@users.noreply.github.com>",
+    },
+  },
+
   ...(workflowTestsEnabled ? { server: { startArgs: ["-no-remote"] } } : {}),
 
   // If you need to see a more detailed log, uncomment the following line:

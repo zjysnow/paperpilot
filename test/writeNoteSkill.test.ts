@@ -17,7 +17,17 @@ describe("write note skill", function () {
       /inbox.*reading.*understood.*candidate.*reproducing.*reproduced.*blocked.*archived/s,
     );
     assert.match(skill.instruction, /Tag namespaces/);
-    assert.match(skill.instruction, /Evidence and Open Questions/);
+    assert.match(skill.instruction, /## Evidence anchors/);
+    assert.match(skill.instruction, /## My current understanding/);
+    assert.match(skill.instruction, /## Learning log \(append-only\)/);
+    assert.match(skill.instruction, /Format each learning-log subsection as/);
+    assert.match(
+      skill.instruction,
+      /nextOffset.*continue reading chunks until the end/s,
+    );
+    assert.match(skill.instruction, /preserve its hand-written\s+content/);
+    assert.match(skill.instruction, /append-only learning log/);
+    assert.match(skill.instruction, /\{citekey\}\.md.*\{papertitle\}\.md/s);
     assert.match(skill.instruction, /Evidence: section, page, figure\/table/);
     assert.match(skill.instruction, /Numerical claims require a source anchor/);
     assert.match(skill.instruction, /Reproduction/);
