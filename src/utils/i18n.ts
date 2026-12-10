@@ -25,6 +25,10 @@ const zhCN: Record<string, string> = {
   "Learning note sync failed": "学习笔记同步失败",
   "Learning note sync enabled": "已授权自动同步学习笔记",
   "Learning note sync disabled": "已关闭学习笔记自动同步",
+  Notes: "笔记",
+  "Notes & Obsidian": "笔记与 Obsidian",
+  "Configure where file-based notes are saved and whether learning progress is optionally projected into your vault.":
+    "配置文件笔记的保存位置，以及是否将学习进度投影到知识库。",
   "Authorize automatic updates to PaperPilot's learning blocks in the configured Notes Directory and target folder. Manual content is preserved. Re-enable this option after changing the directory. Learning state stays in the database when sync is disabled.":
     "授权 PaperPilot 自动更新笔记目录及目标文件夹中的学习区块，保留手写内容。更改目录后需要重新开启授权。关闭同步时，学习状态仍保存到数据库。",
   // ── Shortcut actions ────────────────────────────────────────────────────
@@ -1048,7 +1052,7 @@ export function getStandaloneLibraryChatStartPageHtml(): string {
           <li><strong>Preferences → MinerU</strong>: parse your PDFs to Markdown + images<span class="paperpilotrec-reason"> (MD is the language of LLMs; enables better notes with parsed images; saves tokens)</span></li>
           <li>Activate <strong>Agent mode</strong> for autonomous research</li>
           <li>Use an <strong>intelligent model</strong>: Codex, GPT-5.4, or similar high-intelligence models</li>
-          <li>Set up <strong>Notes directory</strong> in Preferences (Settings → Agent tab)</li>
+          <li>Set up <strong>Notes directory</strong> in Preferences (Settings → Notes &amp; Obsidian)</li>
         </ol>
       </div>
     </div>

@@ -29,7 +29,7 @@ Obsidian Vault.
 
 ## 2. Configure the notes directory
 
-In `Preferences -> paperpilot`:
+In `Preferences -> paperpilot -> Notes & Obsidian`:
 
 1. Set **Obsidian Vault Path** to the absolute path of `ObsidianVault`.
 2. Set **Notes Target Folder** to `01-Papers`.

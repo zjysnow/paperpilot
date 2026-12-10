@@ -388,7 +388,7 @@ Do NOT fall back to MinerU source images, `file:///`, absolute paths, or any of 
 
 **Prerequisites:**
 
-- The user's notes directory path, default folder, and resolved default target path are provided in the system prompt under "Notes directory configuration". If missing, tell the user to configure the notes directory in the plugin preferences (Settings > Agent tab).
+- The user's notes directory path, default folder, and resolved default target path are provided in the system prompt under "Notes directory configuration". If missing, tell the user to configure the notes directory in the plugin preferences (Settings > Notes & Obsidian).
 - The `Default target path` is the already-resolved directory for default file notes. When the user doesn't specify another folder, use `Default target path/<filename>.md` directly. Do not append the default folder to the default target path again.
 - The default folder is used when the user doesn't specify a folder. If the user specifies a different folder, write there instead.
 

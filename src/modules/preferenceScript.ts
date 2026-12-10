@@ -498,6 +498,17 @@ export async function registerPrefsScripts(_window: Window | undefined | null) {
   registeredPreferenceWindows.add(_window);
 
   const doc = _window.document;
+  const notesSettingsPanel = doc.querySelector(
+    `#${config.addonRef}-pref-panel-notes`,
+  );
+  const notesDirectorySection = doc.querySelector(
+    `#${config.addonRef}-notes-directory-section`,
+  );
+  if (notesSettingsPanel && notesDirectorySection) {
+    notesSettingsPanel.appendChild(notesDirectorySection);
+  } else {
+    ztoolkit.log("Paper Pilot: Notes settings panel could not be initialized");
+  }
   const notifyMineruParseFiltersChanged = () => {
     _window.dispatchEvent(
       new _window.CustomEvent(MINERU_PARSE_FILTERS_CHANGED_EVENT),

@@ -105,6 +105,22 @@
           >Agent</html:button
         >
         <html:button
+          data-pref-tab="notes"
+          type="button"
+          style="
+            flex: 1;
+            padding: 6px 0;
+            font-size: 12px;
+            font-weight: 500;
+            border: none;
+            border-radius: 6px;
+            background: transparent;
+            color: var(--fill-secondary, #888);
+            cursor: pointer;
+          "
+          >Notes</html:button
+        >
+        <html:button
           data-pref-tab="mcp"
           type="button"
           style="
@@ -147,6 +163,29 @@
           id="__addonRef__-model-sections"
           style="display: flex; flex-direction: column; gap: 18px"
         ></html:div>
+      </html:div>
+
+      <!-- ═══ Notes & Obsidian ═══ -->
+      <html:div
+        id="__addonRef__-pref-panel-notes"
+        data-pref-panel="notes"
+        style="display: none; flex-direction: column; gap: 18px"
+      >
+        <html:div style="display: flex; flex-direction: column; gap: 4px">
+          <html:strong style="font-size: 14px"
+            >Notes &amp; Obsidian</html:strong
+          >
+          <html:span
+            style="
+              font-size: 11.5px;
+              color: var(--fill-secondary, #888);
+              line-height: 1.5;
+            "
+          >
+            Configure where file-based notes are saved and whether learning
+            progress is optionally projected into your vault.
+          </html:span>
+        </html:div>
       </html:div>
 
       <!-- ═══ Tab 2: Customization ═══ -->
@@ -1081,6 +1120,7 @@
 
         <!-- ── Notes Directory ── -->
         <html:div
+          id="__addonRef__-notes-directory-section"
           style="
             border: 1px solid var(--stroke-secondary, #c8c8c8);
             border-radius: 8px;
