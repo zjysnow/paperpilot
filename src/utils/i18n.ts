@@ -257,7 +257,6 @@ const zhCN: Record<string, string> = {
     "Agent 模式已开启。点击切换到对话模式",
   "Agent mode OFF. Click to switch to Agent mode":
     "Agent 模式已关闭。点击切换到 Agent 模式",
-  "Agent mode is unavailable for Dify apps": "Dify 应用不支持 Agent 模式",
   "Switch to Chat mode": "切换到对话模式",
   "Paper mode only accepts text from this paper":
     "论文模式仅接受来自此论文的文本",
@@ -589,8 +588,6 @@ const zhCN: Record<string, string> = {
   "+ Add chat robot": "+ 添加聊天机器人",
   "Display name": "显示名称",
   "App Key": "App Key",
-  "Optional; falls back to the Dify app name once fetched.":
-    "可选；获取后将回退到 Dify 应用名称。",
   "API URL is required": "API URL 为必填项",
   "API Key is required": "API 密钥为必填项",
   "codex token missing. Run `codex login` first.":

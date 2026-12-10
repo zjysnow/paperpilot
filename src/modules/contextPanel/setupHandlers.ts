@@ -14,7 +14,6 @@ import {
 import { revealLocalPath } from "../../utils/revealLocalPath";
 import type { RuntimeModelEntry } from "../../utils/modelProviders";
 import type { ConversationSystem } from "../../shared/types";
-import { isDifyChatEntryId } from "../../utils/dify";
 import {
   getLastUsedModelEntryId,
   getModelEntryById,
@@ -679,9 +678,6 @@ export function setupHandlers(
   };
   const getCurrentRuntimeMode = (): ChatRuntimeMode => {
     if (!item) return "chat";
-    if (isDifyChatEntryId(getSelectedModelEntryForItem(item.id)?.entryId)) {
-      return "chat";
-    }
     const key = getConversationKey(item);
     const noteSession = resolveCurrentNoteSession();
     return resolveRuntimeModeForConversation({
@@ -772,14 +768,8 @@ export function setupHandlers(
       panelRoot.dataset.runtimeMode = "chat";
       return;
     }
-    const difySelected =
-      Boolean(item) &&
-      isDifyChatEntryId(getSelectedModelEntryForItem(item!.id)?.entryId);
-    runtimeModeBtn.disabled = difySelected;
-    runtimeModeBtn.setAttribute(
-      "aria-disabled",
-      difySelected ? "true" : "false",
-    );
+    runtimeModeBtn.disabled = false;
+    runtimeModeBtn.setAttribute("aria-disabled", "false");
     const mode = getCurrentRuntimeMode();
     const enabled = mode === "agent";
     const label = runtimeModeBtn.querySelector(
@@ -790,11 +780,9 @@ export function setupHandlers(
     }
     runtimeModeBtn.classList.toggle("paperpilotagent-toggle-enabled", enabled);
     runtimeModeBtn.dataset.mode = mode;
-    runtimeModeBtn.title = difySelected
-      ? t("Agent mode is unavailable for Dify apps")
-      : enabled
-        ? t("Agent mode ON. Click to switch to Chat mode")
-        : t("Agent mode OFF. Click to switch to Agent mode");
+    runtimeModeBtn.title = enabled
+      ? t("Agent mode ON. Click to switch to Chat mode")
+      : t("Agent mode OFF. Click to switch to Agent mode");
     runtimeModeBtn.setAttribute(
       "aria-label",
       mode === "agent" ? t("Switch to Chat mode") : t("Switch to Agent mode"),

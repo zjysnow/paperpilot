@@ -15,6 +15,7 @@ const PREF_MINERU_CONTENT_MD_CLEANUP = `${config.prefsPrefix}.migrationMineruCon
 const PREF_MINERU_MANIFEST_BUILD = `${config.prefsPrefix}.migrationMineruManifestBuildDone`;
 const PREF_NICKNAME_MIGRATION = `${config.prefsPrefix}.migrationNicknameAutoSetDone`;
 const PREF_ATTACHMENTS_VAULT_RELATIVE = `${config.prefsPrefix}.migrationAttachmentsVaultRelativeDone`;
+const PREF_DIFY_PREFERENCES_CLEANUP = `${config.prefsPrefix}.migrationDifyPreferencesCleanupDone`;
 
 const MIGRATABLE_PREF_KEYS = [
   "enable",
@@ -257,10 +258,32 @@ function migrateAttachmentsVaultRelative(): void {
   Zotero.Prefs.set(PREF_ATTACHMENTS_VAULT_RELATIVE, true, true);
 }
 
+export function clearRemovedDifyPreferences(): void {
+  if (Zotero.Prefs.get(PREF_DIFY_PREFERENCES_CLEANUP, true)) return;
+
+  const difyPrefKeys = [
+    `${config.prefsPrefix}.difyConfig`,
+    `${config.prefsPrefix}.difyConversationIds`,
+    `${LEGACY_PREFS_PREFIX}.difyConfig`,
+    `${LEGACY_PREFS_PREFIX}.difyConversationIds`,
+  ];
+  for (const prefKey of difyPrefKeys) {
+    if (Zotero.Prefs.get(prefKey, true) === undefined) continue;
+    if (typeof Zotero.Prefs.clear === "function") {
+      Zotero.Prefs.clear(prefKey, true);
+    } else {
+      Zotero.Prefs.set(prefKey, "", true);
+    }
+  }
+
+  Zotero.Prefs.set(PREF_DIFY_PREFERENCES_CLEANUP, true, true);
+}
+
 export function runStartupPreferenceMigrations(): void {
   migrateLegacyPrefs();
   migrateNickname();
   migrateAttachmentsVaultRelative();
+  clearRemovedDifyPreferences();
 }
 
 export async function runDeferredLegacyMigrations(): Promise<void> {
