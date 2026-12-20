@@ -122,9 +122,16 @@ import {
   getWorkspaceDirectory,
 } from "../utils/workspaceDirectoryConfig";
 import {
-  getReplicationPythonExecutable,
+  containsPythonCommand,
+  getReplicationCondaPaths,
+  isReplicationCondaEnvironmentReady,
+  isReplicationCondaSetupCommand,
   rewritePythonCommandForReplication,
 } from "../utils/replicationEnvironmentConfig";
+import {
+  classifyPaperReplicationCommand,
+  writePaperReplicationCommandReceipt,
+} from "./services/paperReplicationReceipts";
 import {
   buildAgentContextBudgetState,
   resolveAgentContextBudgetPolicy,
@@ -694,10 +701,23 @@ function isPaperReplicationContinuationRequest(
   request: AgentRuntimeRequest,
 ): boolean {
   return (
-    /\b(continue|resume|next (?:step|experiment)|status|progress|prerequisites? (?:are )?ready|data (?:is )?ready)\b/i.test(
+    /\b(continue|resume|next (?:step|experiment)|status|progress|prerequisites? (?:are )?ready|data (?:is )?ready|run|start|execute|train|evaluate|eval|smoke[_ -]?test|preflight|validate[_ -]?data)\b/i.test(
       request.userText || "",
     ) ||
-    /(继续|下一步|进展|状态|准备好了|数据.*(?:准备好|就绪)|前置条件.*完成)/.test(
+    /(继续|下一步|进展|状态|准备好了|数据.*(?:准备好|就绪)|前置条件.*完成|训练|评估|运行实验|开始实验|执行实验|冒烟测试|预检|校验数据)/.test(
+      request.userText || "",
+    )
+  );
+}
+
+function isPaperReplicationExecutionIntent(
+  request: AgentRuntimeRequest,
+): boolean {
+  return (
+    /\b(?:continue|resume|next experiment|run (?:the )?(?:experiment|training|evaluation)|start (?:the )?(?:experiment|training)|train|evaluate|data (?:is )?ready|prerequisites? (?:are )?ready)\b/i.test(
+      request.userText || "",
+    ) ||
+    /(继续|下一步实验|开始实验|运行实验|训练|评估|数据.*(?:准备好|就绪)|前置条件.*完成)/.test(
       request.userText || "",
     )
   );
@@ -716,6 +736,168 @@ function isPaperReplicationContinuationWorkflow(
     Boolean(getPaperWorkspaceFolderPath(request.item)) &&
     isPaperReplicationContinuationRequest(request)
   );
+}
+
+type PaperReplicationObjectiveMode =
+  "replicate" | "reimplement" | "audit" | "not_feasible";
+
+type PaperReplicationProjectState = {
+  schemaVersion: 2;
+  paperTitle: string;
+  objective: { mode: PaperReplicationObjectiveMode };
+  phase: string;
+  nextAction: string;
+  blockers: string[];
+  environment: {
+    manager: "conda";
+    prefix: ".paperpilot/conda";
+    manifest: "environment.yml";
+  };
+};
+
+function parsePaperReplicationProjectState(
+  records: ReadonlyArray<{
+    name: string;
+    ok: boolean;
+    input?: unknown;
+    content?: unknown;
+  }>,
+  projectDirectory: string,
+): PaperReplicationProjectState | null {
+  for (let index = records.length - 1; index >= 0; index -= 1) {
+    const record = records[index];
+    if (!record || record.name !== "file_io" || !record.ok) continue;
+    if (!record.input || typeof record.input !== "object") continue;
+    const input = record.input as {
+      action?: unknown;
+      filePath?: unknown;
+      content?: unknown;
+    };
+    if (
+      typeof input.filePath !== "string" ||
+      !input.filePath
+        .replace(/\\/g, "/")
+        .endsWith("/paperpilot-replication.json") ||
+      !isLocalPathInsideOrEqual(input.filePath, projectDirectory)
+    ) {
+      continue;
+    }
+
+    let raw: unknown;
+    if (input.action === "write" && typeof input.content === "string") {
+      raw = input.content;
+    } else if (
+      input.action === "read" &&
+      record.content &&
+      typeof record.content === "object"
+    ) {
+      raw = (record.content as { text?: unknown }).text;
+    }
+    if (typeof raw !== "string") continue;
+
+    try {
+      const state: unknown = JSON.parse(raw);
+      if (!state || typeof state !== "object" || Array.isArray(state)) {
+        return null;
+      }
+      const value = state as Record<string, unknown>;
+      const paper =
+        value.paper && typeof value.paper === "object"
+          ? (value.paper as Record<string, unknown>)
+          : null;
+      const objective =
+        value.objective && typeof value.objective === "object"
+          ? (value.objective as Record<string, unknown>)
+          : null;
+      const environment =
+        value.environment && typeof value.environment === "object"
+          ? (value.environment as Record<string, unknown>)
+          : null;
+      const mode = objective?.mode;
+      if (
+        value.schemaVersion !== 2 ||
+        typeof paper?.title !== "string" ||
+        !paper.title.trim() ||
+        typeof objective?.target !== "string" ||
+        !objective.target.trim() ||
+        typeof value.phase !== "string" ||
+        !value.phase.trim() ||
+        typeof value.nextAction !== "string" ||
+        !value.nextAction.trim() ||
+        !["replicate", "reimplement", "audit", "not_feasible"].includes(
+          String(mode),
+        ) ||
+        environment?.manager !== "conda" ||
+        environment.prefix !== ".paperpilot/conda" ||
+        environment.manifest !== "environment.yml"
+      ) {
+        return null;
+      }
+      return {
+        schemaVersion: 2,
+        paperTitle: paper.title,
+        objective: { mode: mode as PaperReplicationObjectiveMode },
+        phase: value.phase,
+        nextAction: value.nextAction,
+        blockers: Array.isArray(value.blockers)
+          ? value.blockers.filter(
+              (blocker): blocker is string => typeof blocker === "string",
+            )
+          : [],
+        environment: {
+          manager: "conda",
+          prefix: ".paperpilot/conda",
+          manifest: "environment.yml",
+        },
+      };
+    } catch {
+      return null;
+    }
+  }
+  return null;
+}
+
+function isReplicationPythonCommand(command: string): boolean {
+  return containsPythonCommand(command);
+}
+
+function isReplicationPythonVersionQuery(command: string): boolean {
+  return (
+    containsPythonCommand(command) &&
+    /^(?:"[^"]+"|'[^']+'|\S+)\s+(?:--version|-V)$/i.test(command.trim())
+  );
+}
+
+function isReplicationPipInstallCommand(command: string): boolean {
+  return /\b(?:pip(?:3)?\s+install|python(?:\d+(?:\.\d+)*)?(?:\.exe)?\s+-m\s+pip\s+install)\b/i.test(
+    command,
+  );
+}
+
+function isCondaEnvironmentMutationCommand(command: string): boolean {
+  return /(?:^|(?:&&|\|\||;|\|)\s*)(?:conda|mamba|micromamba)(?:\.exe)?\s+(?:create|install|remove|update|env\s+(?:create|update))\b/i.test(
+    command,
+  );
+}
+
+function isCondaEnvironmentActivationCommand(command: string): boolean {
+  return /(?:^|(?:&&|\|\||;|\|)\s*)(?:(?:conda|mamba|micromamba)(?:\.exe)?\s+(?:run|activate)\b|(?:source\s+)?activate\b)/i.test(
+    command,
+  );
+}
+
+async function localReplicationFileExists(filePath: string): Promise<boolean> {
+  const io = (
+    globalThis as typeof globalThis & {
+      IOUtils?: { exists?: (path: string) => Promise<boolean> };
+    }
+  ).IOUtils;
+  if (!io?.exists) return false;
+  try {
+    return Boolean(await io.exists(filePath));
+  } catch {
+    return false;
+  }
 }
 
 function isSuccessfulFileIoWrite(record: {
@@ -880,7 +1062,32 @@ function isRunCommandMatching(
   );
 }
 
-function isSuccessfulExperimentResultsWrite(
+function wasRunCommandAttempted(
+  record: {
+    name: string;
+    ok: boolean;
+    input?: unknown;
+    content?: unknown;
+  },
+  pattern: RegExp,
+): boolean {
+  if (
+    record.name !== "run_command" ||
+    !record.input ||
+    typeof record.input !== "object"
+  ) {
+    return false;
+  }
+  const command = (record.input as { command?: unknown }).command;
+  if (typeof command !== "string" || !pattern.test(command)) return false;
+  const content =
+    record.content && typeof record.content === "object"
+      ? (record.content as { exitCode?: unknown })
+      : null;
+  return typeof content?.exitCode === "number";
+}
+
+function isSuccessfulPaperReplicationStateWrite(
   record: {
     name: string;
     ok: boolean;
@@ -893,9 +1100,7 @@ function isSuccessfulExperimentResultsWrite(
   const input = record.input as { filePath?: unknown };
   return (
     typeof input.filePath === "string" &&
-    /\/docs\/(?:EXPERIMENT_RESULTS|DATA_VALIDATION)\.md$/i.test(
-      input.filePath.replace(/\\/g, "/"),
-    )
+    input.filePath.replace(/\\/g, "/").endsWith("/paperpilot-replication.json")
   );
 }
 
@@ -1226,24 +1431,37 @@ export class AgentRuntime {
         isPaperReplicationPreparationRequest(request, matchedSkills);
       const requiresPaperReplicationContinuation =
         isPaperReplicationContinuationWorkflow(request, matchedSkills);
-      const requiresPaperReplicationSubagentOrchestration =
-        isSubagentsEnabled() &&
-        (requiresPaperReplicationProjectWrite ||
-          requiresPaperReplicationContinuation);
-      const requiredPaperReplicationSubtasks =
-        requiresPaperReplicationProjectWrite
-          ? 3
-          : requiresPaperReplicationContinuation
-            ? 2
-            : 0;
-      const replicationPythonExecutable = getReplicationPythonExecutable();
-      const shouldUseReplicationPython =
-        Boolean(replicationPythonExecutable) &&
-        (requiresPaperReplicationProjectWrite ||
-          requiresPaperReplicationContinuation);
+      const requiresPaperReplicationExecution =
+        requiresPaperReplicationContinuation &&
+        isPaperReplicationExecutionIntent(request);
       const workspaceDirectory = getWorkspaceDirectory().trim();
       const paperWorkspaceDirectory = getPaperWorkspaceFolderPath(request.item);
       const replicationProjectDirectory = paperWorkspaceDirectory || "";
+      const requiresPaperReplicationSubagentOrchestration =
+        isSubagentsEnabled() &&
+        (requiresPaperReplicationProjectWrite ||
+          requiresPaperReplicationExecution);
+      const requiredPaperReplicationSubtasks =
+        requiresPaperReplicationProjectWrite
+          ? 3
+          : requiresPaperReplicationExecution
+            ? 2
+            : 0;
+      const replicationCondaPaths = replicationProjectDirectory
+        ? getReplicationCondaPaths(replicationProjectDirectory)
+        : null;
+      const replicationPythonExecutable =
+        replicationCondaPaths?.pythonExecutable || "";
+      const shouldUseReplicationPython =
+        Boolean(replicationProjectDirectory) &&
+        (requiresPaperReplicationProjectWrite ||
+          requiresPaperReplicationContinuation);
+      let replicationCondaEnvironmentReady =
+        shouldUseReplicationPython && replicationProjectDirectory
+          ? await isReplicationCondaEnvironmentReady(
+              replicationProjectDirectory,
+            )
+          : false;
       const noteWritePolicy = requiresFileNoteWrite
         ? buildNotesDirectoryWritePolicy({ userText: request.userText })
         : null;
@@ -1349,6 +1567,10 @@ export class AgentRuntime {
       let paperReplicationCompletionCorrections = 0;
       let paperReplicationContinuationCorrections = 0;
       let paperReplicationStatePreflightUsed = false;
+      const paperReplicationCondaSetupDecisions = new Map<string, boolean>();
+      const approvedPaperReplicationExperimentCommands = new Set<string>();
+      const deniedPaperReplicationExperimentCommands = new Set<string>();
+      let paperReplicationReceiptSequence = 0;
       let replicationWorkspaceApproval: "unknown" | "approved" | "denied" =
         "unknown";
       let fullReadCorrectionUsed = false;
@@ -1381,6 +1603,38 @@ export class AgentRuntime {
             replicationProjectDirectory,
           ),
         );
+      const getPaperReplicationProjectState = () =>
+        replicationProjectDirectory
+          ? parsePaperReplicationProjectState(
+              toolExecutionRecords,
+              replicationProjectDirectory,
+            )
+          : null;
+      const hasSuccessfulPaperReplicationStateWrite = () =>
+        Boolean(replicationProjectDirectory) &&
+        toolExecutionRecords.some((record) =>
+          isSuccessfulPaperReplicationStateWrite(
+            record,
+            replicationProjectDirectory,
+          ),
+        );
+      const hasSuccessfulPaperReplicationProjectFile = (fileName: string) =>
+        Boolean(replicationProjectDirectory) &&
+        toolExecutionRecords.some((record) => {
+          if (
+            !isSuccessfulWorkspaceFileWrite(record, replicationProjectDirectory)
+          ) {
+            return false;
+          }
+          const input = record.input as { filePath?: unknown };
+          return (
+            typeof input.filePath === "string" &&
+            input.filePath
+              .replace(/\\/g, "/")
+              .toLowerCase()
+              .endsWith(`/${fileName.toLowerCase()}`)
+          );
+        });
       const completedPaperReplicationSubtasks = () =>
         toolExecutionRecords.filter(
           (record) => record.name === SUBAGENT_TASK_TOOL_NAME && record.ok,
@@ -1389,16 +1643,81 @@ export class AgentRuntime {
         !requiresPaperReplicationSubagentOrchestration ||
         completedPaperReplicationSubtasks() >= requiredPaperReplicationSubtasks;
       const hasReadPaperReplicationState = () =>
-        toolExecutionRecords.some((record) =>
-          isSuccessfulFileIoRead(record, "/paperpilot-replication.json"),
-        );
+        Boolean(replicationProjectDirectory) &&
+        toolExecutionRecords.some((record) => {
+          if (
+            !isSuccessfulFileIoRead(record, "/paperpilot-replication.json") ||
+            !record.input ||
+            typeof record.input !== "object"
+          ) {
+            return false;
+          }
+          const input = record.input as { filePath?: unknown };
+          return (
+            typeof input.filePath === "string" &&
+            isLocalPathInsideOrEqual(
+              input.filePath,
+              replicationProjectDirectory,
+            )
+          );
+        });
+      const hasValidPaperReplicationState = () =>
+        Boolean(getPaperReplicationProjectState());
+      const hasSuccessfulPaperReplicationCondaSetup = () =>
+        Boolean(replicationProjectDirectory) &&
+        toolExecutionRecords.some((record) => {
+          if (
+            !isRunCommandMatching(
+              record,
+              /^\s*conda(?:\.exe)?\s+env\s+(?:create|update)\b/i,
+              { requireSuccess: true },
+            )
+          ) {
+            return false;
+          }
+          const input = record.input as {
+            command?: unknown;
+            cwd?: unknown;
+          };
+          return (
+            typeof input.command === "string" &&
+            isReplicationCondaSetupCommand(
+              input.command,
+              typeof input.cwd === "string" ? input.cwd : undefined,
+              replicationProjectDirectory,
+            )
+          );
+        });
       const hasAttemptedPaperReplicationDataValidation = () =>
         toolExecutionRecords.some((record) =>
-          isRunCommandMatching(record, /validate[_ -]?data|data[_ -]?check/i),
+          wasRunCommandAttempted(record, /validate[_ -]?data|data[_ -]?check/i),
         );
       const hasSuccessfulPaperReplicationDataValidation = () =>
+        toolExecutionRecords.some((record) => {
+          if (
+            !isRunCommandMatching(
+              record,
+              /validate[_ -]?data|data[_ -]?check/i,
+              { requireSuccess: true },
+            ) ||
+            !record.content ||
+            typeof record.content !== "object"
+          ) {
+            return false;
+          }
+          const stdout = (record.content as { stdout?: unknown }).stdout;
+          return (
+            typeof stdout === "string" &&
+            /(?:^|\n)PAPERPILOT_DATA_FINGERPRINT=\S+/.test(stdout)
+          );
+        });
+      const hasAttemptedPaperReplicationSmokeTest = () =>
         toolExecutionRecords.some((record) =>
-          isRunCommandMatching(record, /validate[_ -]?data|data[_ -]?check/i, {
+          wasRunCommandAttempted(record, /smoke[_ -]?test|preflight/i),
+        );
+      const hasSuccessfulPaperReplicationSmokeTest = () =>
+        toolExecutionRecords.some((record) =>
+          isRunCommandMatching(record, /smoke[_ -]?test|preflight/i, {
             requireSuccess: true,
           }),
         );
@@ -1410,14 +1729,93 @@ export class AgentRuntime {
             { requireSuccess: true },
           ),
         );
-      const hasPaperReplicationOutcomeReport = () =>
-        Boolean(replicationProjectDirectory) &&
+      const hasAttemptedPaperReplicationExperiment = () =>
         toolExecutionRecords.some((record) =>
-          isSuccessfulExperimentResultsWrite(
+          wasRunCommandAttempted(
             record,
-            replicationProjectDirectory,
+            /\b(train|run[_ -]?experiment|evaluate|eval)\b/i,
           ),
         );
+      const hasPaperReplicationExperimentReceipt = () =>
+        toolExecutionRecords.some((record) => {
+          if (
+            !wasRunCommandAttempted(
+              record,
+              /\b(train|run[_ -]?experiment|evaluate|eval)\b/i,
+            ) ||
+            !record.content ||
+            typeof record.content !== "object"
+          ) {
+            return false;
+          }
+          return (
+            typeof (record.content as { replicationReceiptPath?: unknown })
+              .replicationReceiptPath === "string"
+          );
+        });
+      const hasSuccessfulPaperReplicationExperimentResults = () =>
+        Boolean(replicationProjectDirectory) &&
+        toolExecutionRecords.some((record) => {
+          if (
+            !isSuccessfulWorkspaceFileWrite(record, replicationProjectDirectory)
+          ) {
+            return false;
+          }
+          const input = record.input as { filePath?: unknown };
+          return (
+            typeof input.filePath === "string" &&
+            input.filePath
+              .replace(/\\/g, "/")
+              .endsWith("/docs/EXPERIMENT_RESULTS.md")
+          );
+        });
+      const hasPaperReplicationStateWriteAfterExperiment = () => {
+        let lastExperimentIndex = -1;
+        let lastStateWriteIndex = -1;
+        toolExecutionRecords.forEach((record, index) => {
+          if (
+            isRunCommandMatching(
+              record,
+              /\b(train|run[_ -]?experiment|evaluate|eval)\b/i,
+              { requireSuccess: true },
+            )
+          ) {
+            lastExperimentIndex = index;
+          }
+          if (
+            replicationProjectDirectory &&
+            isSuccessfulPaperReplicationStateWrite(
+              record,
+              replicationProjectDirectory,
+            )
+          ) {
+            lastStateWriteIndex = index;
+          }
+        });
+        return (
+          lastExperimentIndex >= 0 && lastStateWriteIndex > lastExperimentIndex
+        );
+      };
+      const hasGitCommitAfterExperiment = () => {
+        let lastExperimentIndex = -1;
+        const commitIndexes: number[] = [];
+        toolExecutionRecords.forEach((record, index) => {
+          if (
+            isRunCommandMatching(
+              record,
+              /\b(train|run[_ -]?experiment|evaluate|eval)\b/i,
+              { requireSuccess: true },
+            )
+          ) {
+            lastExperimentIndex = index;
+          }
+          if (isSuccessfulGitCommit(record)) commitIndexes.push(index);
+        });
+        return (
+          lastExperimentIndex >= 0 &&
+          commitIndexes.some((index) => index > lastExperimentIndex)
+        );
+      };
       const hasFullReadAttempt = () =>
         toolExecutionRecords.some(
           (record) =>
@@ -1924,6 +2322,12 @@ export class AgentRuntime {
                       "Create data validation and experiment configuration",
                     checked: true,
                   },
+                  {
+                    id: "condaEnvironment",
+                    label:
+                      "Create a project-local Conda environment from environment.yml",
+                    checked: true,
+                  },
                 ],
               },
             ],
@@ -1933,6 +2337,103 @@ export class AgentRuntime {
             : "denied";
           return resolution.approved;
         };
+      const requestReplicationCondaSetupApproval = async (
+        command: string,
+        cwd: string,
+      ): Promise<boolean> => {
+        const previousDecision =
+          paperReplicationCondaSetupDecisions.get(command);
+        if (previousDecision !== undefined) return previousDecision;
+        const { resolution } = await requestActionResolution({
+          toolName: "paper_replication_conda_setup",
+          title: "Create this project's Conda environment",
+          mode: "review",
+          requiresExplicitApproval: true,
+          description:
+            "Conda will install the packages declared in this project's environment.yml into its private .paperpilot/conda directory. This may download packages and use substantial disk space; it does not modify other projects' environments.",
+          confirmLabel: "Create project environment",
+          cancelLabel: "Cancel",
+          fields: [
+            {
+              type: "code_preview",
+              id: "command",
+              label: "Conda command",
+              value: command,
+              language: "sh",
+            },
+            {
+              type: "text",
+              id: "cwd",
+              label: "Project directory",
+              value: cwd,
+            },
+            {
+              type: "text",
+              id: "timeout",
+              label: "Maximum runtime (ms)",
+              value: "300000",
+            },
+          ],
+        });
+        paperReplicationCondaSetupDecisions.set(command, resolution.approved);
+        return resolution.approved;
+      };
+      const requestReplicationExperimentApproval = async (
+        command: string,
+        cwd: string,
+        timeoutMs: number,
+        kind: "smoke_test" | "experiment",
+      ): Promise<boolean> => {
+        if (approvedPaperReplicationExperimentCommands.has(command)) {
+          return true;
+        }
+        if (deniedPaperReplicationExperimentCommands.has(command)) {
+          return false;
+        }
+        const { resolution } = await requestActionResolution({
+          toolName: "paper_replication_experiment",
+          title:
+            kind === "smoke_test"
+              ? "Run bounded paper-replication preflight"
+              : "Run bounded paper-replication experiment",
+          mode: "review",
+          requiresExplicitApproval: true,
+          description:
+            kind === "smoke_test"
+              ? "Run the project's bounded data-backed smoke test using its isolated Conda interpreter."
+              : "Run this local experiment using the current project's isolated Conda interpreter. Review its data inputs, resource use, and timeout before approving.",
+          confirmLabel:
+            kind === "smoke_test" ? "Run preflight" : "Run experiment",
+          cancelLabel: "Cancel",
+          fields: [
+            {
+              type: "code_preview",
+              id: "command",
+              label: "Command",
+              value: command,
+              language: "sh",
+            },
+            {
+              type: "text",
+              id: "cwd",
+              label: "Project directory",
+              value: cwd,
+            },
+            {
+              type: "text",
+              id: "timeout",
+              label: "Maximum runtime (ms)",
+              value: String(timeoutMs),
+            },
+          ],
+        });
+        if (resolution.approved) {
+          approvedPaperReplicationExperimentCommands.add(command);
+        } else {
+          deniedPaperReplicationExperimentCommands.add(command);
+        }
+        return resolution.approved;
+      };
       const runSubagentTask = async (
         call: AgentToolCall,
       ): Promise<ExecutedToolCall> => {
@@ -2360,12 +2861,62 @@ export class AgentRuntime {
                 : typeof commandArguments?.shellCommand === "string"
                   ? commandArguments.shellCommand
                   : null;
+        const requestedCwd =
+          typeof commandArguments?.cwd === "string"
+            ? commandArguments.cwd
+            : undefined;
+        const effectiveCwd =
+          shouldUseReplicationPython && !requestedCwd
+            ? replicationProjectDirectory
+            : requestedCwd;
+        const hasPythonInvocation =
+          command !== null && isReplicationPythonCommand(command);
+        const classifiedReplicationCommand =
+          shouldUseReplicationPython && command
+            ? classifyPaperReplicationCommand(command)
+            : null;
+        const isPythonVersionQuery =
+          command !== null && isReplicationPythonVersionQuery(command);
+        const blocksUnclassifiedPythonCommand =
+          shouldUseReplicationPython &&
+          hasPythonInvocation &&
+          !classifiedReplicationCommand &&
+          !isPythonVersionQuery &&
+          !requiresPaperReplicationExecution;
+        const replicationCommandKind =
+          classifiedReplicationCommand ||
+          (shouldUseReplicationPython &&
+          hasPythonInvocation &&
+          requiresPaperReplicationExecution
+            ? "experiment"
+            : null);
+        const isValidReplicationCondaSetup =
+          replicationCommandKind === "conda_setup" &&
+          Boolean(replicationProjectDirectory) &&
+          isReplicationCondaSetupCommand(
+            command || "",
+            effectiveCwd,
+            replicationProjectDirectory,
+          );
+        const isInvalidCondaEnvironmentMutation =
+          shouldUseReplicationPython &&
+          command !== null &&
+          isCondaEnvironmentMutationCommand(command) &&
+          !isValidReplicationCondaSetup;
+        const isUnsupportedCondaEnvironmentActivation =
+          shouldUseReplicationPython &&
+          command !== null &&
+          isCondaEnvironmentActivationCommand(command);
         const resolvedCall =
           command !== null
             ? {
                 ...call,
                 arguments: {
                   ...commandArguments,
+                  ...(effectiveCwd ? { cwd: effectiveCwd } : {}),
+                  ...(isValidReplicationCondaSetup
+                    ? { timeoutMs: 300000 }
+                    : {}),
                   command: shouldUseReplicationPython
                     ? rewritePythonCommandForReplication(
                         command,
@@ -2414,6 +2965,7 @@ export class AgentRuntime {
         if (resolvedCall.name === SUBAGENT_TASK_TOOL_NAME) {
           executedCall = await runSubagentTask(resolvedCall);
         } else {
+          let commandStartedAt: number;
           const resolvedCommand =
             resolvedCall.name === "run_command" &&
             resolvedCall.arguments &&
@@ -2422,13 +2974,48 @@ export class AgentRuntime {
               "string"
               ? (resolvedCall.arguments as { command: string }).command
               : "";
+          const projectState = getPaperReplicationProjectState();
+          const isReplicationExperimentCommand =
+            replicationCommandKind === "experiment";
+          const isReplicationDataValidationCommand =
+            replicationCommandKind === "data_validation";
+          const isReplicationSmokeTestCommand =
+            replicationCommandKind === "smoke_test";
+          const isReplicationContinuationExecution =
+            requiresPaperReplicationExecution;
           const blocksExperimentForInvalidData =
-            requiresPaperReplicationContinuation &&
-            hasAttemptedPaperReplicationDataValidation() &&
-            !hasSuccessfulPaperReplicationDataValidation() &&
-            /\b(train|run[_ -]?experiment|evaluate|eval)\b/i.test(
-              resolvedCommand,
-            );
+            isReplicationExperimentCommand &&
+            isReplicationContinuationExecution &&
+            (!hasSuccessfulPaperReplicationDataValidation() ||
+              !hasSuccessfulPaperReplicationSmokeTest());
+          const blocksSmokeTestBeforeDataValidation =
+            isReplicationSmokeTestCommand &&
+            isReplicationContinuationExecution &&
+            !hasSuccessfulPaperReplicationDataValidation();
+          const needsValidReplicationState =
+            (isReplicationDataValidationCommand ||
+              isReplicationSmokeTestCommand ||
+              isReplicationExperimentCommand) &&
+            isReplicationContinuationExecution &&
+            (!hasReadPaperReplicationState() || !projectState);
+          const blocksExperimentForNonExecutionObjective =
+            isReplicationExperimentCommand &&
+            isReplicationContinuationExecution &&
+            projectState !== null &&
+            !["replicate", "reimplement"].includes(projectState.objective.mode);
+          const blocksPythonWithoutProjectEnvironment =
+            shouldUseReplicationPython &&
+            hasPythonInvocation &&
+            !replicationCondaEnvironmentReady;
+          const isReplicationPipInstall =
+            shouldUseReplicationPython &&
+            command !== null &&
+            isReplicationPipInstallCommand(command);
+          const replicationCondaManifestExists =
+            hasSuccessfulPaperReplicationProjectFile("environment.yml") ||
+            (replicationCondaPaths
+              ? await localReplicationFileExists(replicationCondaPaths.manifest)
+              : false);
           const isReplicationFileWrite =
             (requiresPaperReplicationProjectWrite ||
               requiresPaperReplicationContinuation) &&
@@ -2487,6 +3074,154 @@ export class AgentRuntime {
                 },
               },
             };
+          } else if (isUnsupportedCondaEnvironmentActivation) {
+            executedCall = {
+              input: resolvedCall.arguments,
+              toolResult: {
+                callId: resolvedCall.id,
+                name: resolvedCall.name,
+                ok: false,
+                content: {
+                  error:
+                    "Do not activate or run a named/shared Conda environment for paper replication. Use the project's absolute `.paperpilot/conda` Python executable; Paper Pilot rewrites Python, pip, and pytest commands to that prefix.",
+                },
+              },
+            };
+          } else if (isInvalidCondaEnvironmentMutation) {
+            executedCall = {
+              input: resolvedCall.arguments,
+              toolResult: {
+                callId: resolvedCall.id,
+                name: resolvedCall.name,
+                ok: false,
+                content: {
+                  error:
+                    "Refusing to create or modify a shared/named Conda environment. Use `conda env create --yes --prefix .paperpilot/conda --file environment.yml` (or `conda env update --yes --prune --prefix .paperpilot/conda --file environment.yml`) with this paper project as the working directory.",
+                },
+              },
+            };
+          } else if (isReplicationPipInstall) {
+            executedCall = {
+              input: resolvedCall.arguments,
+              toolResult: {
+                callId: resolvedCall.id,
+                name: resolvedCall.name,
+                ok: false,
+                content: {
+                  error:
+                    "Do not install packages ad hoc with pip in a replication project. Add pinned dependencies to environment.yml and use the explicitly approved project-local `conda env update` command so the environment remains reproducible.",
+                },
+              },
+            };
+          } else if (
+            isValidReplicationCondaSetup &&
+            !replicationCondaManifestExists
+          ) {
+            executedCall = {
+              input: resolvedCall.arguments,
+              toolResult: {
+                callId: resolvedCall.id,
+                name: resolvedCall.name,
+                ok: false,
+                content: {
+                  error:
+                    "Refusing to create a project environment before its environment.yml has been written and verified in this project.",
+                },
+              },
+            };
+          } else if (
+            blocksPythonWithoutProjectEnvironment &&
+            !isValidReplicationCondaSetup
+          ) {
+            executedCall = {
+              input: resolvedCall.arguments,
+              toolResult: {
+                callId: resolvedCall.id,
+                name: resolvedCall.name,
+                ok: false,
+                content: {
+                  error:
+                    "This paper project has no usable private Conda interpreter yet. Create or update `.paperpilot/conda` from this project's `environment.yml` first; system or another project's Python, pip, or pytest is not used.",
+                },
+              },
+            };
+          } else if (blocksUnclassifiedPythonCommand) {
+            executedCall = {
+              input: resolvedCall.arguments,
+              toolResult: {
+                callId: resolvedCall.id,
+                name: resolvedCall.name,
+                ok: false,
+                content: {
+                  error:
+                    "Python code in paper-replication projects must be run as the declared validator, bounded smoke test, or a separately approved experiment. Give the check an explicit command/script name and document its budget; arbitrary Python commands are not run implicitly.",
+                },
+              },
+            };
+          } else if (
+            needsValidReplicationState &&
+            !hasValidPaperReplicationState()
+          ) {
+            executedCall = {
+              input: resolvedCall.arguments,
+              toolResult: {
+                callId: resolvedCall.id,
+                name: resolvedCall.name,
+                ok: false,
+                content: {
+                  error:
+                    "The saved paperpilot-replication.json is missing or invalid. Read/update it to schemaVersion 2 with an explicit objective mode, phase, and project-local Conda environment before running data validation or experiments.",
+                },
+              },
+            };
+          } else if (
+            blocksExperimentForNonExecutionObjective ||
+            (isReplicationExperimentCommand &&
+              isReplicationContinuationExecution &&
+              !projectState)
+          ) {
+            executedCall = {
+              input: resolvedCall.arguments,
+              toolResult: {
+                callId: resolvedCall.id,
+                name: resolvedCall.name,
+                ok: false,
+                content: {
+                  error:
+                    "Training/evaluation is allowed only for a project whose schema-versioned objective is `replicate` or `reimplement`. Audit and infeasible objectives must not be reported as experiments; update the project scope only when supported by the user's decision and paper evidence.",
+                },
+              },
+            };
+          } else if (
+            isReplicationExperimentCommand &&
+            isReplicationContinuationExecution &&
+            hasAttemptedPaperReplicationExperiment()
+          ) {
+            executedCall = {
+              input: resolvedCall.arguments,
+              toolResult: {
+                callId: resolvedCall.id,
+                name: resolvedCall.name,
+                ok: false,
+                content: {
+                  error:
+                    "Only one experiment command is allowed per continuation turn. Record its result and request another approved run in a later turn.",
+                },
+              },
+            };
+          } else if (blocksSmokeTestBeforeDataValidation) {
+            executedCall = {
+              input: resolvedCall.arguments,
+              toolResult: {
+                callId: resolvedCall.id,
+                name: resolvedCall.name,
+                ok: false,
+                content: {
+                  error:
+                    "The data validator must exit zero and print `PAPERPILOT_DATA_FINGERPRINT=<stable-id>` before a data-backed smoke test. Fix the validation/fingerprint issue first.",
+                },
+              },
+            };
           } else if (blocksExperimentForInvalidData) {
             executedCall = {
               input: resolvedCall.arguments,
@@ -2496,25 +3231,139 @@ export class AgentRuntime {
                 ok: false,
                 content: {
                   error:
-                    "Refusing to run an experiment because the paper-replication data validation command did not succeed. Write the data validation report and fix the reported data issues first.",
+                    "Refusing to run an experiment until both data validation and the bounded smoke test succeed in this turn. Write a preflight report and fix the reported issues first.",
+                },
+              },
+            };
+          } else if (
+            isValidReplicationCondaSetup &&
+            !(await requestReplicationCondaSetupApproval(
+              resolvedCommand,
+              effectiveCwd || replicationProjectDirectory,
+            ))
+          ) {
+            executedCall = {
+              input: resolvedCall.arguments,
+              toolResult: {
+                callId: resolvedCall.id,
+                name: resolvedCall.name,
+                ok: false,
+                content: {
+                  error:
+                    "User declined or cancelled this project's Conda environment setup.",
+                },
+              },
+            };
+          } else if (
+            isReplicationSmokeTestCommand &&
+            !(await requestReplicationExperimentApproval(
+              resolvedCommand,
+              effectiveCwd || replicationProjectDirectory,
+              typeof (resolvedCall.arguments as { timeoutMs?: unknown })
+                .timeoutMs === "number"
+                ? (resolvedCall.arguments as { timeoutMs: number }).timeoutMs
+                : 60000,
+              "smoke_test",
+            ))
+          ) {
+            executedCall = {
+              input: resolvedCall.arguments,
+              toolResult: {
+                callId: resolvedCall.id,
+                name: resolvedCall.name,
+                ok: false,
+                content: {
+                  error:
+                    "User declined or cancelled the replication smoke test.",
+                },
+              },
+            };
+          } else if (
+            isReplicationExperimentCommand &&
+            !(await requestReplicationExperimentApproval(
+              resolvedCommand,
+              effectiveCwd || replicationProjectDirectory,
+              typeof (resolvedCall.arguments as { timeoutMs?: unknown })
+                .timeoutMs === "number"
+                ? (resolvedCall.arguments as { timeoutMs: number }).timeoutMs
+                : 60000,
+              "experiment",
+            ))
+          ) {
+            executedCall = {
+              input: resolvedCall.arguments,
+              toolResult: {
+                callId: resolvedCall.id,
+                name: resolvedCall.name,
+                ok: false,
+                content: {
+                  error: "User declined or cancelled the experiment.",
                 },
               },
             };
           } else {
-            const execution = await this.registry.prepareExecution(
-              resolvedCall,
-              {
-                ...context,
-                currentAnswerText,
-              },
-              {
-                inheritedApproval: options.inheritedApproval,
-              },
-            );
+            const previousCondaApproval =
+              request.metadata?.approvedPaperReplicationCondaCommand;
+            const previousReplicationRunApproval =
+              request.metadata?.approvedPaperReplicationRunCommand;
+            if (isValidReplicationCondaSetup) {
+              request.metadata = {
+                ...(request.metadata || {}),
+                approvedPaperReplicationCondaCommand: resolvedCommand.trim(),
+              };
+            }
+            if (
+              isReplicationSmokeTestCommand ||
+              isReplicationExperimentCommand
+            ) {
+              request.metadata = {
+                ...(request.metadata || {}),
+                approvedPaperReplicationRunCommand: resolvedCommand.trim(),
+              };
+            }
+            commandStartedAt = this.now();
+            let execution;
+            try {
+              execution = await this.registry.prepareExecution(
+                resolvedCall,
+                {
+                  ...context,
+                  currentAnswerText,
+                },
+                {
+                  inheritedApproval: options.inheritedApproval,
+                },
+              );
+            } finally {
+              if (isValidReplicationCondaSetup) {
+                const metadata = { ...(request.metadata || {}) };
+                if (previousCondaApproval === undefined) {
+                  delete metadata.approvedPaperReplicationCondaCommand;
+                } else {
+                  metadata.approvedPaperReplicationCondaCommand =
+                    previousCondaApproval;
+                }
+                request.metadata = metadata;
+              }
+              if (
+                isReplicationSmokeTestCommand ||
+                isReplicationExperimentCommand
+              ) {
+                const metadata = { ...(request.metadata || {}) };
+                if (previousReplicationRunApproval === undefined) {
+                  delete metadata.approvedPaperReplicationRunCommand;
+                } else {
+                  metadata.approvedPaperReplicationRunCommand =
+                    previousReplicationRunApproval;
+                }
+                request.metadata = metadata;
+              }
+            }
             if (execution.kind === "confirmation") {
               const { resolution } = await requestActionResolution(
                 execution.action,
               );
+              if (resolution.approved) commandStartedAt = this.now();
               const confirmedExecution = resolution.approved
                 ? await execution.execute(resolution.data)
                 : execution.deny(resolution.data);
@@ -2530,6 +3379,121 @@ export class AgentRuntime {
                 input: execution.execution.input,
               };
             }
+            if (
+              shouldUseReplicationPython &&
+              replicationCommandKind &&
+              executedCall.toolResult.name === "run_command" &&
+              executedCall.toolResult.content &&
+              typeof executedCall.toolResult.content === "object" &&
+              typeof (executedCall.toolResult.content as { exitCode?: unknown })
+                .exitCode === "number"
+            ) {
+              const content =
+                executedCall.toolResult.content &&
+                typeof executedCall.toolResult.content === "object"
+                  ? (executedCall.toolResult.content as Record<string, unknown>)
+                  : {};
+              const exitCode =
+                typeof content.exitCode === "number" ? content.exitCode : -1;
+              if (isValidReplicationCondaSetup && exitCode === 0) {
+                replicationCondaEnvironmentReady =
+                  await isReplicationCondaEnvironmentReady(
+                    replicationProjectDirectory,
+                  );
+                if (!replicationCondaEnvironmentReady) {
+                  executedCall.toolResult = {
+                    ...executedCall.toolResult,
+                    ok: false,
+                    content: {
+                      ...content,
+                      error:
+                        "Conda returned exit code 0, but the project's private Python executable was not found at the expected prefix.",
+                    },
+                  };
+                }
+              }
+              paperReplicationReceiptSequence += 1;
+              const stdout =
+                typeof content.stdout === "string" ? content.stdout : "";
+              const stderr =
+                typeof content.stderr === "string" ? content.stderr : "";
+              const dataFingerprint = toolExecutionRecords
+                .slice()
+                .reverse()
+                .map((record) => {
+                  const recordContent =
+                    record.content && typeof record.content === "object"
+                      ? (record.content as Record<string, unknown>)
+                      : {};
+                  return typeof recordContent.stdout === "string"
+                    ? recordContent.stdout.match(
+                        /(?:^|\n)PAPERPILOT_DATA_FINGERPRINT=(\S+)/,
+                      )?.[1]
+                    : undefined;
+                })
+                .find((value): value is string => Boolean(value));
+              const previousGitRevision = toolExecutionRecords
+                .slice()
+                .reverse()
+                .find((record) =>
+                  isRunCommandMatching(
+                    record,
+                    /\bgit\b.*\brev-parse\s+HEAD\b/i,
+                    { requireSuccess: true },
+                  ),
+                )?.content;
+              const revisionText =
+                previousGitRevision && typeof previousGitRevision === "object"
+                  ? (previousGitRevision as { stdout?: unknown }).stdout
+                  : undefined;
+              const revision =
+                typeof revisionText === "string"
+                  ? revisionText.trim().match(/\b[0-9a-f]{40}\b/i)?.[0]
+                  : undefined;
+              try {
+                const receiptPath = await writePaperReplicationCommandReceipt(
+                  {
+                    projectDirectory: replicationProjectDirectory,
+                    runId,
+                    sequence: paperReplicationReceiptSequence,
+                    timestamp: new Date(commandStartedAt).toISOString(),
+                    durationMs: this.now() - commandStartedAt,
+                    command:
+                      typeof (resolvedCall.arguments as { command?: unknown })
+                        .command === "string"
+                        ? (resolvedCall.arguments as { command: string })
+                            .command
+                        : resolvedCommand,
+                    cwd: effectiveCwd,
+                    exitCode,
+                    stdout,
+                    stderr,
+                    ...(revision ? { gitRevision: revision } : {}),
+                    ...(dataFingerprint ? { dataFingerprint } : {}),
+                  },
+                  replicationCommandKind,
+                );
+                executedCall.toolResult = {
+                  ...executedCall.toolResult,
+                  content: {
+                    ...content,
+                    replicationReceiptPath: receiptPath,
+                  },
+                };
+              } catch (error) {
+                executedCall.toolResult = {
+                  ...executedCall.toolResult,
+                  ok: false,
+                  content: {
+                    ...content,
+                    error:
+                      error instanceof Error
+                        ? `Command finished, but its experiment receipt could not be saved: ${error.message}`
+                        : `Command finished, but its experiment receipt could not be saved: ${String(error)}`,
+                  },
+                };
+              }
+            }
           }
         }
         const { toolResult } = executedCall;
@@ -2539,6 +3503,34 @@ export class AgentRuntime {
           input: executedCall.input,
           content: toolResult.content,
         });
+        if (
+          toolResult.ok &&
+          toolResult.name === "file_io" &&
+          executedCall.input &&
+          typeof executedCall.input === "object"
+        ) {
+          const fileInput = executedCall.input as {
+            action?: unknown;
+            filePath?: unknown;
+          };
+          if (
+            (fileInput.action === "read" || fileInput.action === "write") &&
+            typeof fileInput.filePath === "string" &&
+            fileInput.filePath
+              .replace(/\\/g, "/")
+              .endsWith("/paperpilot-replication.json")
+          ) {
+            const state = getPaperReplicationProjectState();
+            if (state) {
+              await emit({
+                type: "status",
+                text:
+                  `Paper replication · ${state.objective.mode} · ${state.phase} · Next: ` +
+                  state.nextAction.replace(/\s+/g, " ").slice(0, 180),
+              });
+            }
+          }
+        }
         if (toolResult.ok) {
           consecutiveToolErrors = 0;
           pendingReadActivities.push({
@@ -2983,11 +3975,36 @@ export class AgentRuntime {
               "failed",
             );
           }
+          const preparationState = getPaperReplicationProjectState();
+          const requiresRunnableReplication =
+            preparationState?.objective.mode === "replicate" ||
+            preparationState?.objective.mode === "reimplement";
+          const requiresProjectCondaEnvironment =
+            Boolean(preparationState) &&
+            preparationState?.objective.mode !== "not_feasible";
           if (
             requiresPaperReplicationProjectWrite &&
             (!hasSuccessfulPaperReplicationProjectInspection() ||
               !hasSuccessfulPaperReplicationProjectWrite() ||
-              !hasSuccessfulPaperReplicationImplementationSource() ||
+              !hasSuccessfulPaperReplicationStateWrite() ||
+              !preparationState ||
+              (requiresProjectCondaEnvironment &&
+                !hasSuccessfulPaperReplicationProjectFile("environment.yml")) ||
+              (requiresProjectCondaEnvironment &&
+                (!hasSuccessfulPaperReplicationCondaSetup() ||
+                  !replicationCondaEnvironmentReady)) ||
+              (requiresRunnableReplication &&
+                (!hasSuccessfulPaperReplicationImplementationSource() ||
+                  (!hasSuccessfulPaperReplicationProjectFile(
+                    "scripts/smoke_test.py",
+                  ) &&
+                    !hasSuccessfulPaperReplicationProjectFile(
+                      "scripts/smoke_test.sh",
+                    ) &&
+                    !hasSuccessfulPaperReplicationProjectFile(
+                      "scripts/smoke_test.R",
+                    )) ||
+                  !hasSuccessfulPaperReplicationSmokeTest())) ||
               !hasSuccessfulPaperReplicationGitCommit())
           ) {
             await rollbackCommittedStreamedText(stepStreamedText);
@@ -3017,8 +4034,44 @@ export class AgentRuntime {
               if (!hasSuccessfulPaperReplicationProjectWrite()) {
                 missing.push("a project file write");
               }
-              if (!hasSuccessfulPaperReplicationImplementationSource()) {
+              if (!preparationState) {
+                missing.push(
+                  "a valid schemaVersion 2 paperpilot-replication.json with objective mode",
+                );
+              }
+              if (
+                requiresProjectCondaEnvironment &&
+                !hasSuccessfulPaperReplicationProjectFile("environment.yml")
+              ) {
+                missing.push("the project's pinned environment.yml");
+              }
+              if (
+                requiresProjectCondaEnvironment &&
+                !hasSuccessfulPaperReplicationCondaSetup()
+              ) {
+                missing.push(
+                  "a confirmed Conda create/update using the private project prefix",
+                );
+              }
+              if (
+                requiresProjectCondaEnvironment &&
+                !replicationCondaEnvironmentReady
+              ) {
+                missing.push("the project's Conda Python executable");
+              }
+              if (
+                requiresRunnableReplication &&
+                !hasSuccessfulPaperReplicationImplementationSource()
+              ) {
                 missing.push("a runnable implementation source-file write");
+              }
+              if (
+                requiresRunnableReplication &&
+                !hasSuccessfulPaperReplicationSmokeTest()
+              ) {
+                missing.push(
+                  "a successful bounded smoke test in the project Conda environment",
+                );
               }
               if (!hasSuccessfulPaperReplicationGitCommit()) {
                 missing.push("a successful Git commit");
@@ -3034,7 +4087,7 @@ export class AgentRuntime {
                   "Correction for this turn: this paper-replication preparation request is not complete. Missing: " +
                   `${missing.join(", ")}. ` +
                   `Use the exact paper workspace directory opened by the UI: ${replicationProjectDirectory}. ` +
-                  "Call `file_io` to write actual implementation source code (not only documentation), then call `run_command` in that directory to initialize Git when needed and create a commit for the generated files. " +
+                  "For replicate/reimplement objectives, write actual runnable implementation code and a bounded smoke test. Write environment.yml and schemaVersion 2 project state with the selected objective. Create/update the private Conda prefix only with the approved project-local Conda command, then run the smoke test with its private Python executable. Add the Conda prefix to .gitignore and commit only project files. " +
                   "Do not claim completion in chat before all missing actions are confirmed. If an action is impossible, report its specific tool or setup error.",
               };
               messages.push(assistantCorrectionMessage, userCorrectionMessage);
@@ -3045,7 +4098,7 @@ export class AgentRuntime {
               continue;
             }
             return await completeRun(
-              "I could not prepare the paper-replication project because it did not complete the required workspace file write, runnable implementation source write, and successful Git commit after repeated corrections.",
+              "I could not prepare the paper-replication project because its project state, isolated Conda environment, validation/smoke test, or Git commit was not confirmed after repeated corrections.",
               "failed",
             );
           }
@@ -3067,17 +4120,73 @@ export class AgentRuntime {
             }
             continue;
           }
+          const continuationState = getPaperReplicationProjectState();
+          const isExecutableProjectObjective =
+            continuationState?.objective.mode === "replicate" ||
+            continuationState?.objective.mode === "reimplement";
+          const validationFailed =
+            hasAttemptedPaperReplicationDataValidation() &&
+            !hasSuccessfulPaperReplicationDataValidation();
+          const smokeTestFailed =
+            hasAttemptedPaperReplicationSmokeTest() &&
+            !hasSuccessfulPaperReplicationSmokeTest();
+          const preflightFailed = validationFailed || smokeTestFailed;
+          const experimentWasAttempted =
+            hasAttemptedPaperReplicationExperiment();
+          const successfulExperimentNeedsReceipt =
+            hasSuccessfulPaperReplicationExperiment() &&
+            !hasPaperReplicationExperimentReceipt();
+          const successfulExperimentNeedsReport =
+            hasSuccessfulPaperReplicationExperiment() &&
+            !hasSuccessfulPaperReplicationExperimentResults();
+          const successfulExperimentNeedsState =
+            hasSuccessfulPaperReplicationExperiment() &&
+            !hasPaperReplicationStateWriteAfterExperiment();
+          const successfulExperimentNeedsCommit =
+            hasSuccessfulPaperReplicationExperiment() &&
+            !hasGitCommitAfterExperiment();
+          const experimentReceiptMissing =
+            experimentWasAttempted && !hasPaperReplicationExperimentReceipt();
+          const validationAndSmokeTestsPassed =
+            hasSuccessfulPaperReplicationDataValidation() &&
+            hasSuccessfulPaperReplicationSmokeTest();
+          const failedPreflightReportMissing =
+            preflightFailed &&
+            ((validationFailed &&
+              !hasSuccessfulPaperReplicationProjectFile(
+                "docs/DATA_VALIDATION.md",
+              )) ||
+              (smokeTestFailed &&
+                !hasSuccessfulPaperReplicationProjectFile(
+                  "docs/PREFLIGHT_REPORT.md",
+                )) ||
+              !hasSuccessfulPaperReplicationStateWrite());
+          const experimentOutcomeIncomplete =
+            !experimentWasAttempted ||
+            experimentReceiptMissing ||
+            (hasSuccessfulPaperReplicationExperiment() &&
+              (successfulExperimentNeedsReceipt ||
+                successfulExperimentNeedsReport ||
+                successfulExperimentNeedsState ||
+                successfulExperimentNeedsCommit)) ||
+            (!hasSuccessfulPaperReplicationExperiment() &&
+              (!hasSuccessfulPaperReplicationExperimentResults() ||
+                !hasSuccessfulPaperReplicationStateWrite()));
+          const continuationIsIncomplete =
+            !hasReadPaperReplicationState() ||
+            !continuationState ||
+            (requiresPaperReplicationExecution &&
+              isExecutableProjectObjective &&
+              (!hasAttemptedPaperReplicationDataValidation() ||
+                failedPreflightReportMissing ||
+                (hasSuccessfulPaperReplicationDataValidation() &&
+                  !hasAttemptedPaperReplicationSmokeTest()) ||
+                (validationAndSmokeTestsPassed &&
+                  !preflightFailed &&
+                  experimentOutcomeIncomplete)));
           if (
             requiresPaperReplicationContinuation &&
-            (!hasReadPaperReplicationState() ||
-              !hasAttemptedPaperReplicationDataValidation() ||
-              (hasSuccessfulPaperReplicationDataValidation() &&
-                (!hasSuccessfulPaperReplicationExperiment() ||
-                  !hasPaperReplicationOutcomeReport() ||
-                  !hasSuccessfulPaperReplicationGitCommit())) ||
-              (!hasSuccessfulPaperReplicationDataValidation() &&
-                hasAttemptedPaperReplicationDataValidation() &&
-                !hasPaperReplicationOutcomeReport()))
+            continuationIsIncomplete
           ) {
             await rollbackCommittedStreamedText(stepStreamedText);
             if (paperReplicationContinuationCorrections < 5) {
@@ -3086,25 +4195,62 @@ export class AgentRuntime {
               if (!hasReadPaperReplicationState()) {
                 missing.push("a read of paperpilot-replication.json");
               }
-              if (!hasAttemptedPaperReplicationDataValidation()) {
+              if (!continuationState) {
+                missing.push("a valid schemaVersion 2 objective/state record");
+              }
+              if (
+                requiresPaperReplicationExecution &&
+                isExecutableProjectObjective &&
+                !hasAttemptedPaperReplicationDataValidation()
+              ) {
                 missing.push("a data-validation command attempt");
               }
-              if (hasSuccessfulPaperReplicationDataValidation()) {
-                if (!hasSuccessfulPaperReplicationExperiment()) {
-                  missing.push("a successful bounded experiment command");
+              if (
+                requiresPaperReplicationExecution &&
+                isExecutableProjectObjective &&
+                hasSuccessfulPaperReplicationDataValidation() &&
+                !hasAttemptedPaperReplicationSmokeTest()
+              ) {
+                missing.push("a bounded data-backed smoke test");
+              }
+              if (validationFailed) {
+                missing.push(
+                  "docs/DATA_VALIDATION.md and an updated project state",
+                );
+              } else if (smokeTestFailed) {
+                missing.push(
+                  "docs/PREFLIGHT_REPORT.md and an updated project state",
+                );
+              } else if (
+                requiresPaperReplicationExecution &&
+                isExecutableProjectObjective &&
+                hasSuccessfulPaperReplicationDataValidation() &&
+                hasSuccessfulPaperReplicationSmokeTest()
+              ) {
+                if (!experimentWasAttempted) {
+                  missing.push("one bounded experiment command");
                 }
-                if (!hasPaperReplicationOutcomeReport()) {
+                if (successfulExperimentNeedsReceipt) {
+                  missing.push("an automatically saved command receipt");
+                }
+                if (
+                  successfulExperimentNeedsReport ||
+                  (!hasSuccessfulPaperReplicationExperiment() &&
+                    !hasSuccessfulPaperReplicationExperimentResults())
+                ) {
                   missing.push("docs/EXPERIMENT_RESULTS.md");
                 }
-                if (!hasSuccessfulPaperReplicationGitCommit()) {
-                  missing.push(
-                    "a Git commit for generated experiment artifacts",
-                  );
+                if (
+                  successfulExperimentNeedsState ||
+                  (!hasSuccessfulPaperReplicationExperiment() &&
+                    !hasSuccessfulPaperReplicationStateWrite())
+                ) {
+                  missing.push("updated schemaVersion 2 project state");
+                }
+                if (successfulExperimentNeedsCommit) {
+                  missing.push("a Git commit after the experiment");
                 }
               }
-              const validationFailed =
-                hasAttemptedPaperReplicationDataValidation() &&
-                !hasSuccessfulPaperReplicationDataValidation();
               const assistantCorrectionMessage: AgentModelMessage =
                 step.assistantMessage ?? {
                   role: "assistant",
@@ -3113,13 +4259,16 @@ export class AgentRuntime {
               const userCorrectionMessage: AgentModelMessage = {
                 role: "user",
                 content: validationFailed
-                  ? "Correction for this turn: the data-validation command did not succeed. Do not run training or evaluation. " +
-                    `Write ${replicationProjectDirectory}/docs/DATA_VALIDATION.md with the validator output, the exact data-format or path fixes needed, and update paperpilot-replication.json. ` +
+                  ? "Correction for this turn: data validation did not pass the runtime acceptance check (nonzero exit or missing `PAPERPILOT_DATA_FINGERPRINT=<stable-id>`). Do not run training or evaluation. " +
+                    `Write ${replicationProjectDirectory}/docs/DATA_VALIDATION.md with the exact failed checks and remediation, and update paperpilot-replication.json to a blocked/awaiting-data phase. ` +
                     "Then explain that the data is not yet accepted."
-                  : "Correction for this turn: this continuation is not complete. Missing: " +
-                    `${missing.join(", ")}. ` +
-                    `Work in ${replicationProjectDirectory}. Read the persisted state first, validate the prepared data, and only after successful validation run one bounded experiment. ` +
-                    "Write the validation/result report and commit generated artifacts before claiming success.",
+                  : smokeTestFailed
+                    ? "Correction for this turn: the bounded smoke test failed. Do not run training/evaluation. " +
+                      `Write ${replicationProjectDirectory}/docs/PREFLIGHT_REPORT.md with the exact command, failure, and remediation, and update paperpilot-replication.json.`
+                    : "Correction for this turn: this continuation is not complete. Missing: " +
+                      `${missing.join(", ")}. ` +
+                      `Work in ${replicationProjectDirectory}. For replicate/reimplement objectives, read state, validate data, run a data-backed smoke test, then execute one approved bounded experiment. Each executed validator, preflight, and experiment command is automatically recorded under docs/experiment-receipts/. ` +
+                      "Write results and updated state, and commit only the generated project files before claiming the experiment completed. For audit/not_feasible objectives, do not run training or evaluation.",
               };
               messages.push(assistantCorrectionMessage, userCorrectionMessage);
               newTranscriptMessages.push(
@@ -3129,7 +4278,7 @@ export class AgentRuntime {
               continue;
             }
             return await completeRun(
-              "I could not complete the paper-replication continuation because it did not read project state, validate the prepared data, and complete the required experiment/report actions after repeated corrections.",
+              "I could not complete the paper-replication continuation because its saved state, data validation, preflight, experiment report, or commit requirements remained incomplete after repeated corrections.",
               "failed",
             );
           }

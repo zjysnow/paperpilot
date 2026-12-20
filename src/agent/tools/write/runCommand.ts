@@ -519,8 +519,32 @@ function isSystemAutomationCommand(command: string): boolean {
 
 async function getRunCommandConfirmationReason(
   input: Pick<RunCommandInput, "command" | "cwd">,
+  context?: AgentToolContext,
 ): Promise<string | null> {
   const command = input.command.trim();
+  const replicationRunApproval =
+    context?.request.metadata?.approvedPaperReplicationRunCommand;
+  const replicationCondaApproval =
+    context?.request.metadata?.approvedPaperReplicationCondaCommand;
+  if (
+    typeof replicationRunApproval === "string" &&
+    replicationRunApproval.trim() === command
+  ) {
+    return null;
+  }
+  if (
+    typeof replicationCondaApproval === "string" &&
+    replicationCondaApproval.trim() === command
+  ) {
+    return null;
+  }
+  if (
+    /(?:^|(?:&&|\|\||;|\|)\s*)(?:conda|mamba|micromamba)(?:\.exe)?\s+(?:(?:env)\s+)?(?:create|update|install|remove|uninstall)\b/i.test(
+      command,
+    )
+  ) {
+    return "Command installs or changes Conda environments/packages";
+  }
   if (isNetworkToShellCommand(command)) {
     return "Command downloads code and passes it directly to a shell";
   }
@@ -663,7 +687,7 @@ export function createRunCommandTool(): AgentToolDefinition<
 
     async shouldRequireConfirmation(input, _context) {
       if (getNoteWriteBypassRefusal(input, _context)) return false;
-      return Boolean(await getRunCommandConfirmationReason(input));
+      return Boolean(await getRunCommandConfirmationReason(input, _context));
     },
 
     createPendingAction(input) {
@@ -717,7 +741,10 @@ export function createRunCommandTool(): AgentToolDefinition<
           },
         };
       }
-      const confirmationReason = await getRunCommandConfirmationReason(input);
+      const confirmationReason = await getRunCommandConfirmationReason(
+        input,
+        context,
+      );
       if (confirmationReason && !input.allowUnsafe) {
         return {
           ok: false,

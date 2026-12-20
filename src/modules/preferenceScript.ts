@@ -142,11 +142,6 @@ import {
   verifyWorkspaceDirectoryAccess,
 } from "../utils/workspaceDirectoryConfig";
 import {
-  discoverReplicationPythonEnvironments,
-  getReplicationPythonEnvironment,
-  setReplicationPythonEnvironment,
-} from "../utils/replicationEnvironmentConfig";
-import {
   isSubagentsEnabled,
   setSubagentsEnabled,
 } from "../utils/subagentConfig";
@@ -2359,104 +2354,6 @@ export async function registerPrefsScripts(_window: Window | undefined | null) {
         setVSCodeExecutablePath(vscodeExecutablePathInput.value);
       });
     }
-    const replicationPythonEnvironmentInput = doc.querySelector(
-      `#${config.addonRef}-replication-python-environment`,
-    ) as HTMLInputElement | null;
-    const replicationPythonEnvironmentSelect = doc.querySelector(
-      `#${config.addonRef}-replication-python-environment-select`,
-    ) as HTMLSelectElement | null;
-    const refreshReplicationPythonEnvironmentsButton = doc.querySelector(
-      `#${config.addonRef}-refresh-replication-python-environments`,
-    ) as HTMLButtonElement | null;
-    const replicationPythonEnvironmentStatus = doc.querySelector(
-      `#${config.addonRef}-replication-python-environment-status`,
-    ) as HTMLSpanElement | null;
-    const populateReplicationPythonEnvironments = async () => {
-      if (!replicationPythonEnvironmentSelect) return;
-      const configuredEnvironment = getReplicationPythonEnvironment();
-      replicationPythonEnvironmentSelect.disabled = true;
-      if (refreshReplicationPythonEnvironmentsButton) {
-        refreshReplicationPythonEnvironmentsButton.disabled = true;
-      }
-      if (replicationPythonEnvironmentStatus) {
-        replicationPythonEnvironmentStatus.textContent = t("Detecting…");
-      }
-      try {
-        const environments = await discoverReplicationPythonEnvironments();
-        replicationPythonEnvironmentSelect.replaceChildren();
-        const systemOption = doc.createElement("option");
-        systemOption.value = "";
-        systemOption.textContent = t("System Python (no virtual environment)");
-        replicationPythonEnvironmentSelect.appendChild(systemOption);
-        for (const environment of environments) {
-          const option = doc.createElement("option");
-          option.value = environment.environmentPath;
-          option.textContent = `${environment.label} — ${environment.executablePath}`;
-          replicationPythonEnvironmentSelect.appendChild(option);
-        }
-        let hasConfiguredOption = false;
-        for (
-          let index = 0;
-          index < replicationPythonEnvironmentSelect.options.length;
-          index += 1
-        ) {
-          if (
-            replicationPythonEnvironmentSelect.options[index]?.value ===
-            configuredEnvironment
-          ) {
-            hasConfiguredOption = true;
-            break;
-          }
-        }
-        if (configuredEnvironment && !hasConfiguredOption) {
-          const option = doc.createElement("option");
-          option.value = configuredEnvironment;
-          option.textContent = `${t("Custom path")} — ${configuredEnvironment}`;
-          replicationPythonEnvironmentSelect.appendChild(option);
-        }
-        replicationPythonEnvironmentSelect.value = configuredEnvironment;
-        if (replicationPythonEnvironmentStatus) {
-          replicationPythonEnvironmentStatus.textContent = t(
-            "Detected %n environments",
-          ).replace("%n", String(environments.length));
-        }
-      } catch (error) {
-        if (replicationPythonEnvironmentStatus) {
-          replicationPythonEnvironmentStatus.textContent =
-            error instanceof Error ? error.message : String(error);
-          replicationPythonEnvironmentStatus.style.color = "red";
-        }
-      } finally {
-        replicationPythonEnvironmentSelect.disabled = false;
-        if (refreshReplicationPythonEnvironmentsButton) {
-          refreshReplicationPythonEnvironmentsButton.disabled = false;
-        }
-      }
-    };
-    if (replicationPythonEnvironmentInput) {
-      replicationPythonEnvironmentInput.value =
-        getReplicationPythonEnvironment();
-      replicationPythonEnvironmentInput.addEventListener("input", () => {
-        setReplicationPythonEnvironment(
-          replicationPythonEnvironmentInput.value,
-        );
-      });
-    }
-    replicationPythonEnvironmentSelect?.addEventListener("change", () => {
-      const value = replicationPythonEnvironmentSelect.value;
-      setReplicationPythonEnvironment(value);
-      if (replicationPythonEnvironmentInput) {
-        replicationPythonEnvironmentInput.value = value;
-      }
-    });
-    refreshReplicationPythonEnvironmentsButton?.addEventListener(
-      "click",
-      () => {
-        void populateReplicationPythonEnvironments();
-      },
-    );
-    void populateReplicationPythonEnvironments();
-
     const notesDirNicknameInput = doc.querySelector(
       `#${config.addonRef}-notes-dir-nickname`,
     ) as HTMLInputElement | null;

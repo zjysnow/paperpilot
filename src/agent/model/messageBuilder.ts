@@ -20,7 +20,7 @@ import {
   getPaperWorkspaceFolderPath,
   getWorkspaceDirectory,
 } from "../../utils/workspaceDirectoryConfig";
-import { getReplicationPythonExecutable } from "../../utils/replicationEnvironmentConfig";
+import { getReplicationCondaPaths } from "../../utils/replicationEnvironmentConfig";
 import { NOTE_EDITING_QUOTE_BLOCK_GUIDANCE } from "../../shared/quoteGuidance";
 import { buildRuntimePlatformGuidanceText } from "../../utils/runtimePlatform";
 import { formatPaperSourceLabel } from "../../modules/contextPanel/paperAttribution";
@@ -553,10 +553,10 @@ function isPaperReplicationContinuationRequest(
   request: AgentRuntimeRequest,
 ): boolean {
   return (
-    /\b(continue|resume|next (?:step|experiment)|status|progress|prerequisites? (?:are )?ready|data (?:is )?ready)\b/i.test(
+    /\b(continue|resume|next (?:step|experiment)|status|progress|prerequisites? (?:are )?ready|data (?:is )?ready|run|start|execute|train|evaluate|eval|smoke[_ -]?test|preflight|validate[_ -]?data)\b/i.test(
       request.userText || "",
     ) ||
-    /(继续|下一步|进展|状态|准备好了|数据.*(?:准备好|就绪)|前置条件.*完成)/.test(
+    /(继续|下一步|进展|状态|准备好了|数据.*(?:准备好|就绪)|前置条件.*完成|训练|评估|运行实验|开始实验|执行实验|冒烟测试|预检|校验数据)/.test(
       request.userText || "",
     )
   );
@@ -582,32 +582,25 @@ function buildPaperReplicationWriteInstruction(
       "the Open workspace in VS Code button once to choose and save the folder name."
     );
   }
-  const pythonExecutable = getReplicationPythonExecutable();
-  const environmentInstruction = pythonExecutable
-    ? ` Use the configured replication Python executable \`${pythonExecutable}\` for every Python validation, setup, training, and evaluation command; the runtime also rewrites ordinary python invocations to this executable.`
-    : " No replication Python environment is configured, so Python commands use the system command. Tell the user to configure one in Agent settings when the project requires an isolated environment.";
+  const condaPaths = getReplicationCondaPaths(projectDirectory);
+  const projectEnvironmentInstruction =
+    ` This project's only Python interpreter is \`${condaPaths.pythonExecutable}\`; never use system Python or another project's environment. ` +
+    "Write a pinned environment.yml based only on verified implementation needs, and add `/.paperpilot/conda/` to the project .gitignore. " +
+    "Create/update it with `conda env create --yes --prefix .paperpilot/conda --file environment.yml` (or `conda env update --yes --prune --prefix .paperpilot/conda --file environment.yml`) from the project directory, with `timeoutMs:300000`. Conda setup always asks for explicit approval.";
   if (isPaperReplicationContinuationRequest(request)) {
     return (
-      "TURN RULE: This is a paper-replication continuation request. First read " +
-      `\`${projectDirectory}/paperpilot-replication.json\`, the experiment log, and the generated data contract. ` +
-      `Then run the project's data validator (normally \`scripts/validate_data\`) against the documented data folder. ` +
-      "If validation fails, do not start an experiment: write a data-validation report with concrete fixes and update project state. " +
-      "If validation passes, run the next bounded experiment, write `docs/EXPERIMENT_RESULTS.md` with the exact command, metrics, comparison with paper targets, and evidence-based conclusion, update state/logs, then commit only generated files. " +
-      "Do not claim data is valid, an experiment ran, or results exist until the relevant tools confirm each action." +
-      environmentInstruction
+      "TURN RULE: This is a paper-project continuation. First read and validate the schemaVersion 2 `paperpilot-replication.json`, scope, experiment log, and data contract. " +
+      "For `replicate` or `reimplement` objectives, ensure the project's Conda prefix is ready; then run the data validator, followed by its bounded data-backed smoke test. Never start training/evaluation unless both succeed in this turn. A failed check requires a precise report and updated project state, not an experiment. " +
+      "Run at most one bounded experiment after explicit approval. The runtime automatically saves each Conda setup, validation, smoke-test, and experiment command/exit/output as a JSON receipt under `docs/experiment-receipts/`. Read the receipt and use it to update `docs/EXPERIMENT_RESULTS.md`, the append-only experiment log, and project state; commit only generated project artifacts. Audit/not-feasible objectives must not run training or claim reproduction." +
+      projectEnvironmentInstruction
     );
   }
   return (
-    "TURN RULE: This is a paper-replication preparation request. Before creating or changing any file, inspect the exact project directory with `run_command` using it as cwd and enumerate its contents (for example `find . -maxdepth 2 -print` on macOS/Linux or `dir /s /b` on Windows), then inspect Git status. " +
-    "When Subagents are enabled, the main Agent must first delegate focused, read-only `subagent_task` calls and work from their concise results rather than retaining the whole paper/project in its own context. For preparation, delegate at least: (1) method and implementation evidence, (2) data contract and training/evaluation requirements, and (3) existing-project compatibility or experiment design. For a continuation, delegate at least two relevant validation/experiment-analysis tasks before writing results. " +
-    "If files already exist, read `paperpilot-replication.json`, README, plan, and relevant source/configuration files before deciding what to do. Only continue when those files identify the same current paper; otherwise do not write, initialize Git, or overwrite anything. Explain the mismatch and ask the user whether to use the existing project, select another workspace, or clear it. " +
-    "Successful completion requires at least one successful " +
-    `\`file_io({ action:"write", filePath, content })\` call to a file beneath this exact project directory: ${projectDirectory}. ` +
-    "Use this exact directory because it is also opened by Open workspace in VS Code; do not invent a slug or another subdirectory. " +
-    "Before completion, write at least one runnable implementation source file (not only Markdown, JSON, YAML, or configuration), then use `run_command` in this directory to initialize Git when needed and commit the generated project. " +
-    "For a new directory, run `git init`, stage generated files, and create an initial commit. For an existing repository, inspect its status and stage only files generated for this project. " +
-    "Do not claim that code, documentation, or a project was created until the tools confirm the writes and Git command." +
-    environmentInstruction
+    "TURN RULE: Prepare this project only after inspecting its exact directory and Git status. If it contains a different/ambiguous paper project, do not overwrite it. First assess the paper evidence and choose an explicit objective (`replicate`, `reimplement`, `audit`, or `not_feasible`); do not force a training codebase for non-computational or inaccessible work. " +
+    "When Subagents are enabled, use the runtime-required narrow evidence tasks before writing. Produce a schemaVersion 2 `paperpilot-replication.json`, an evidence-backed scope/plan, a data manifest/contract, `environment.yml`, a project-local Conda `.gitignore` entry, and (for runnable objectives) implementation, validator, and bounded smoke-test code. Distinguish reported targets from assumptions and local results. " +
+    `Write only under the exact paper project directory ${projectDirectory}; do not create an alternate project root. For runnable objectives, install no packages outside the private Conda prefix and do not claim readiness until its approved create/update command and smoke test succeed. ` +
+    "Initialize Git only when needed and commit only files created for this project. Do not claim completion until the runtime checks and actual tool results confirm it." +
+    projectEnvironmentInstruction
   );
 }
 

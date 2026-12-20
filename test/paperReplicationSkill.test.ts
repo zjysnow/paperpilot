@@ -9,11 +9,23 @@ describe("paper replication skill", function () {
   it("ships a resumable paper-replication workflow", function () {
     assert.equal(skill.id, "paper-replication");
     assert.equal(skill.activation, "both");
+    assert.match(skill.instruction, /schemaVersion: 2/);
     assert.match(skill.instruction, /paperpilot-replication\.json/);
     assert.match(skill.instruction, /EVIDENCE\.md/);
     assert.match(skill.instruction, /DATA_REQUIREMENTS\.md/);
+    assert.match(skill.instruction, /environment\.yml/);
+    assert.match(skill.instruction, /private Conda environment/);
+    assert.match(skill.instruction, /docs\/experiment-receipts/);
+    assert.match(skill.instruction, /PAPERPILOT_DATA_FINGERPRINT/);
+    assert.match(skill.instruction, /git rev-parse HEAD/);
     assert.match(skill.instruction, /EXPERIMENT_RESULTS\.md/);
     assert.match(skill.instruction, /EXPERIMENT_LOG\.md/);
+  });
+
+  it("does not force a training pipeline for audit or infeasible papers", function () {
+    assert.match(skill.instruction, /`audit`/);
+    assert.match(skill.instruction, /`not_feasible`/);
+    assert.match(skill.instruction, /do not run training\/evaluation/);
   });
 
   it("matches English and Chinese replication requests", function () {

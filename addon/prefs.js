@@ -32,7 +32,6 @@ pref("obsidianNoteTemplate", "");
 pref("notesDirectoryNickname", "");
 pref("workspaceDirectory", "");
 pref("vscodeExecutablePath", "");
-pref("replicationPythonEnvironment", "");
 pref("locale", "auto");
 pref("mineruMode", "local");
 pref("mineruCloudModel", "vlm");

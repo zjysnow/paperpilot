@@ -51,7 +51,11 @@ In `Preferences -> paperpilot`:
    temporary probe file before accepting the configuration.
 3. Optionally configure the VS Code executable path if the platform default
    cannot open VS Code.
-4. Optionally configure a dedicated Python environment for paper replication.
+
+Install Conda separately and make `conda` available to the shell launched by
+Zotero. Do not select or reuse a global Python environment: every runnable
+paper project creates its own `.paperpilot/conda` prefix from a tracked
+`environment.yml`. Conda setup and experiments require explicit approval.
 
 Paper Pilot creates a paper-specific project only below this workspace and
 opens that exact folder in VS Code. It never needs a desktop or downloads
@@ -74,19 +78,32 @@ unambiguous target metric.
    is a learning workspace, not a chat-summary archive: it separates your own
    current explanation from source evidence, questions, AI feedback, and
    dated learning-log entries. Personal explanations are not inferred by AI.
-4. Decide whether to reproduce, reimplement, audit, or defer the paper.
+4. Decide whether to replicate a reported result, reimplement the method, audit
+   the claims/code, or mark the project not feasible with current evidence.
 5. If reproduction is justified, ask:
 
    ```text
    /paper-replication Prepare a reproducible project for this paper.
    ```
 
-6. Review the workspace preparation card. The project should contain
-   `docs/EVIDENCE.md`, `docs/DATA_REQUIREMENTS.md`,
-   `docs/REPRODUCTION_PLAN.md`, `docs/EXPERIMENT_RESULTS.md`, a data
-   validator, and a bounded smoke-test entry point.
-7. Place data only in the documented project-relative location. Ask Paper
-   Pilot to continue after the validator succeeds.
+6. Review the workspace approval and the separate Conda setup approval. For
+   runnable projects, confirm that `environment.yml` pins only evidence-backed
+   dependencies and that the private prefix is `.paperpilot/conda`.
+7. Review the generated data contract and place data only in its documented
+   project-relative location.
+8. Ask Paper Pilot to continue. It must pass the data validator and bounded
+   smoke test before it asks separately to run an experiment.
+
+Each project persists a schema-versioned `paperpilot-replication.json`.
+Executed Conda setup, validation, preflight/smoke-test, and experiment commands
+are recorded automatically under `docs/experiment-receipts/`. These receipts
+capture actual command, exit code, bounded output, duration, source revision,
+and structured seed/metrics/data fingerprint/environment details when the
+project emits them. A validator must print
+`PAPERPILOT_DATA_FINGERPRINT=<stable-id>` to pass the runtime gate. Only one
+bounded experiment is allowed per continuation turn; use its receipt to update
+the human-readable experiment log and results comparison. `audit` and
+`not_feasible` objectives do not run training or claim a reproduction result.
 
 ## 5. Keep identifiers, statuses, and tags consistent
 

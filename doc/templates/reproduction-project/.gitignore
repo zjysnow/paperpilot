@@ -1,6 +1,5 @@
 .env
-.venv/
-venv/
+.paperpilot/conda/
 __pycache__/
 *.py[cod]
 

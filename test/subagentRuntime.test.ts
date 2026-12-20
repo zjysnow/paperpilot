@@ -215,7 +215,7 @@ describe("subagent runtime", function () {
         (message) =>
           typeof message.content === "string" &&
           message.content.includes("Skill: paper-replication") &&
-          message.content.includes("Paper replication workflow"),
+          message.content.includes("Paper reproduction workflow"),
       ),
       true,
     );

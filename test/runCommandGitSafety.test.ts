@@ -51,4 +51,44 @@ describe("run command Git safety", function () {
     const action = await tool.createPendingAction?.(validated.value, context);
     assert.equal(action?.requiresExplicitApproval, true);
   });
+
+  it("requires approval for Conda mutations unless runtime approval is scoped to the exact command", async function () {
+    const tool = createRunCommandTool();
+    const command =
+      'conda env create --yes --prefix ".paperpilot/conda" --file "environment.yml"';
+    const validated = tool.validate({ command });
+    assert.equal(validated.ok, true);
+    if (!validated.ok) return;
+
+    const context: AgentToolContext = {
+      request: {
+        conversationKey: 2,
+        mode: "agent",
+        userText: "",
+        metadata: {},
+      },
+      item: null,
+      currentAnswerText: "",
+      modelName: "test",
+    };
+    assert.equal(
+      await tool.shouldRequireConfirmation?.(validated.value, context),
+      true,
+    );
+
+    context.request.metadata = {
+      approvedPaperReplicationCondaCommand: command,
+    };
+    assert.equal(
+      await tool.shouldRequireConfirmation?.(validated.value, context),
+      false,
+    );
+    context.request.metadata = {
+      approvedPaperReplicationCondaCommand: "conda env create -n shared-env",
+    };
+    assert.equal(
+      await tool.shouldRequireConfirmation?.(validated.value, context),
+      true,
+    );
+  });
 });

@@ -16,6 +16,7 @@ const PREF_MINERU_MANIFEST_BUILD = `${config.prefsPrefix}.migrationMineruManifes
 const PREF_NICKNAME_MIGRATION = `${config.prefsPrefix}.migrationNicknameAutoSetDone`;
 const PREF_ATTACHMENTS_VAULT_RELATIVE = `${config.prefsPrefix}.migrationAttachmentsVaultRelativeDone`;
 const PREF_DIFY_PREFERENCES_CLEANUP = `${config.prefsPrefix}.migrationDifyPreferencesCleanupDone`;
+const PREF_REPLICATION_PYTHON_CLEANUP = `${config.prefsPrefix}.migrationReplicationPythonPreferenceCleanupDone`;
 
 const MIGRATABLE_PREF_KEYS = [
   "enable",
@@ -279,11 +280,25 @@ export function clearRemovedDifyPreferences(): void {
   Zotero.Prefs.set(PREF_DIFY_PREFERENCES_CLEANUP, true, true);
 }
 
+export function clearLegacyReplicationPythonPreference(): void {
+  if (Zotero.Prefs.get(PREF_REPLICATION_PYTHON_CLEANUP, true)) return;
+  const legacyPreference = `${config.prefsPrefix}.replicationPythonEnvironment`;
+  if (Zotero.Prefs.get(legacyPreference, true) !== undefined) {
+    if (typeof Zotero.Prefs.clear === "function") {
+      Zotero.Prefs.clear(legacyPreference, true);
+    } else {
+      Zotero.Prefs.set(legacyPreference, "", true);
+    }
+  }
+  Zotero.Prefs.set(PREF_REPLICATION_PYTHON_CLEANUP, true, true);
+}
+
 export function runStartupPreferenceMigrations(): void {
   migrateLegacyPrefs();
   migrateNickname();
   migrateAttachmentsVaultRelative();
   clearRemovedDifyPreferences();
+  clearLegacyReplicationPythonPreference();
 }
 
 export async function runDeferredLegacyMigrations(): Promise<void> {

@@ -66,6 +66,8 @@ const zhCN: Record<string, string> = {
   "Create workspace": "创建工作区",
   "Workspace folder name contains invalid characters":
     "工作区文件夹名称包含无效字符",
+  "Each paper-replication project gets its own Conda environment from environment.yml. Conda must be available to Zotero's shell; setup asks for approval before installing packages.":
+    "每篇论文复现项目都会依据 environment.yml 创建独立的 Conda 环境。Zotero 的 shell 必须能使用 Conda；安装依赖前会请求批准。",
   "File I/O is not available": "文件 I/O 不可用",
   "Opened workspace in VS Code": "已在 VS Code 中打开工作区",
   "Failed to open workspace": "打开工作区失败",

@@ -309,32 +309,32 @@ context, ask for example:
 Please reproduce this paper and prepare the implementation in my workspace.
 ```
 
-Optionally set **Agent -> Replication Environment -> Python Virtual
-Environment** to a virtual-environment root (for example,
-`/projects/.venv`) or its Python executable. All Python validation, training,
-and evaluation commands for paper replication use that configured interpreter;
-leave it empty to use the system Python command.
+Install Conda and ensure `conda` is available to Zotero's shell. There is no
+global Python-environment selector: each runnable paper project creates its
+own Conda prefix at `.paperpilot/conda` from its tracked `environment.yml`.
+Paper Pilot uses only that project's interpreter, never the system Python or
+another project's environment. Creating/updating the environment requires a
+separate approval and may download packages/use substantial disk space.
 
-The same setting provides a refreshable environment picker. It shallowly scans
-the Workspace plus common virtualenv, pyenv, Conda, Miniconda, Miniforge, and
-Mamba locations, and only lists environments whose Python executable exists.
-Use the manual field when an environment is stored outside those locations.
+The `paper-replication` Skill first assesses whether the paper supports exact
+replication, reimplementation, audit, or is not currently feasible. It does
+not force a training codebase for theory, surveys, or inaccessible methods.
+Runnable projects live in the exact folder opened by **Open workspace in VS
+Code**: `{Workspace Directory}/{paper short title}`. They include:
 
-The `paper-replication` Skill reads the paper first, then creates a
-paper-specific project in the exact folder opened by **Open workspace in VS
-Code**: `{Workspace Directory}/{paper short title}`. It generates runnable
-implementation/configuration files together with:
-
-- at least one implementation source file and a smoke-test entry point;
+- a pinned `environment.yml`, private Conda prefix, and `/.paperpilot/conda/`
+  Git ignore entry;
+- an implementation source file, data validator, and bounded smoke-test entry
+  point for replicate/reimplement objectives;
 - `README.md` for quick start and expected outputs;
-- `docs/REPRODUCTION_PLAN.md` for evidence, implementation choices, and
-  assumptions;
+- `docs/EVIDENCE.md` and `docs/REPRODUCTION_PLAN.md` for sourced claims,
+  implementation choices, target metric/protocol, and assumptions;
 - `docs/REQUIREMENTS.md` for data, credentials, hardware, and setup work the
   user must complete;
 - `docs/DATA_CONTRACT.md` for the exact data directory, file layout, schema,
-  examples, and validation requirements;
-- `docs/EXPERIMENT_LOG.md` for commands, results, failures, and next steps;
-- `paperpilot-replication.json` for resumable project state.
+  examples, split rules, and validation requirements;
+- `docs/EXPERIMENT_LOG.md` and `docs/EXPERIMENT_RESULTS.md` for outcomes;
+- schema-versioned `paperpilot-replication.json` for resumable state.
 
 Before creating or changing a project, the agent enumerates this directory,
 checks its Git state, and reads its saved replication metadata and key files.
@@ -345,9 +345,10 @@ reuse it, choose another workspace, or clear the directory.
 
 Before it creates a new replication project, Paper Pilot presents a
 **Prepare paper-replication workspace** approval card listing the exact target
-directory and planned code, documentation, data-validation, and experiment
-configuration changes. Git initialization and commits have separate command
-confirmation cards. A successfully saved Workspace Directory has already
+directory and planned code, documentation, data-validation, experiment, and
+project-local environment changes. Conda package setup, experiments, Git
+initialization, and commits have separate confirmation flows. A successfully
+saved Workspace Directory has already
 passed directory creation, write, read-back, and cleanup verification; any
 later filesystem error is reported only if the attempted operation actually
 fails.
@@ -358,21 +359,24 @@ and stages only files created by the reproduction workflow, preserving other
 uncommitted work. Git commits and other local mutations use the normal Agent
 Mode confirmation flow.
 
-After completing the listed prerequisites, continue in the same or a later
-chat with a request such as:
+After placing data in the documented project-relative folder, continue in the
+same or a later chat with a request such as:
 
 ```text
 The reproduction prerequisites are ready. Read the project state and run the
 next smoke test.
 ```
 
-The agent reads the project state and experiment log before it proposes or runs
-the next bounded step. It first runs the generated data validator against the
-documented data folder. A failed validation produces a remediation report and
-does not start training; a successful validation permits one bounded experiment
-and creates `docs/EXPERIMENT_RESULTS.md` with metrics and conclusions. Package
-installation, downloads, destructive commands, and overwriting existing files
-remain subject to Agent Mode confirmation.
+The agent reads and validates the project state before acting. For
+replicate/reimplement projects, data validation must pass, followed by a
+bounded data-backed smoke test, before a separately approved experiment may
+run. Failures produce a report and block training/evaluation. Every Conda
+setup, validator, smoke-test, and experiment command is automatically recorded
+as a JSON receipt under `docs/experiment-receipts/`; result reports are based
+on the actual exit code/output, not the model's claim. Structured experiment
+metrics may be emitted as a `PAPERPILOT_RESULT_JSON=...` line. Package
+installation, downloads, costly commands, and overwriting existing files
+remain subject to explicit approval.
 
 ### Creating a Custom Skill
 

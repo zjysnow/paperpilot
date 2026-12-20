@@ -1,267 +1,187 @@
-import { config } from "../../package.json";
-import { joinLocalPath } from "./localPath";
+import { joinLocalPath, areEquivalentLocalPaths } from "./localPath";
 import { getRuntimePlatformInfo } from "./runtimePlatform";
-import { getWorkspaceDirectory } from "./workspaceDirectoryConfig";
 
-const REPLICATION_PYTHON_ENVIRONMENT_KEY = `${config.prefsPrefix}.replicationPythonEnvironment`;
+export const REPLICATION_CONDA_PREFIX = ".paperpilot/conda";
+export const REPLICATION_CONDA_MANIFEST = "environment.yml";
 
-type ZoteroPrefsLike = {
-  get?: (key: string, global?: boolean) => unknown;
-  set?: (key: string, value: unknown, global?: boolean) => void;
+export type ReplicationCondaPaths = {
+  prefix: string;
+  pythonExecutable: string;
+  manifest: string;
 };
 
 type IOUtilsLike = {
   exists?: (path: string) => Promise<boolean>;
-  getChildren?: (path: string) => Promise<string[]>;
 };
 
-export type ReplicationPythonEnvironmentOption = {
-  environmentPath: string;
-  executablePath: string;
-  label: string;
-  source: "workspace" | "virtualenv" | "pyenv" | "conda" | "configured";
-};
+export function getReplicationCondaPaths(
+  projectDirectory: string,
+): ReplicationCondaPaths {
+  const prefix = joinLocalPath(projectDirectory, REPLICATION_CONDA_PREFIX);
+  const pythonExecutable =
+    getRuntimePlatformInfo().platform === "windows"
+      ? joinLocalPath(prefix, "python.exe")
+      : joinLocalPath(prefix, "bin", "python");
+  return {
+    prefix,
+    pythonExecutable,
+    manifest: joinLocalPath(projectDirectory, REPLICATION_CONDA_MANIFEST),
+  };
+}
 
-function getPrefs(): ZoteroPrefsLike | null {
+export function buildReplicationCondaCreateCommand(): string {
   return (
-    (
-      globalThis as typeof globalThis & {
-        Zotero?: { Prefs?: ZoteroPrefsLike };
-      }
-    ).Zotero?.Prefs || null
+    `conda env create --yes --prefix "${REPLICATION_CONDA_PREFIX}" ` +
+    `--file "${REPLICATION_CONDA_MANIFEST}"`
   );
 }
 
-export function getReplicationPythonEnvironment(): string {
-  const value = getPrefs()?.get?.(REPLICATION_PYTHON_ENVIRONMENT_KEY, true);
-  return typeof value === "string" ? value.trim() : "";
+export function buildReplicationCondaUpdateCommand(): string {
+  return (
+    `conda env update --yes --prune --prefix "${REPLICATION_CONDA_PREFIX}" ` +
+    `--file "${REPLICATION_CONDA_MANIFEST}"`
+  );
 }
 
-export function setReplicationPythonEnvironment(value: string): void {
-  getPrefs()?.set?.(REPLICATION_PYTHON_ENVIRONMENT_KEY, value.trim(), true);
+function parseCommandWords(command: string): string[] | null {
+  if (/[;&|<>`$]/.test(command)) return null;
+  const words: string[] = [];
+  const pattern = /"([^"]*)"|'([^']*)'|(\S+)/g;
+  let match: RegExpExecArray | null;
+  while ((match = pattern.exec(command))) {
+    words.push(match[1] ?? match[2] ?? match[3] ?? "");
+  }
+  return words;
 }
 
-function isPythonExecutablePath(value: string): boolean {
-  return /(?:^|[\\/])(?:python|python3|python\.exe|python3\.exe)$/i.test(value);
+function isExpectedProjectPath(
+  value: string,
+  relativePath: string,
+  absolutePath: string,
+): boolean {
+  const normalized = value.replace(/\\/g, "/").replace(/^\.\//, "");
+  return (
+    normalized === relativePath || areEquivalentLocalPaths(value, absolutePath)
+  );
 }
 
 /**
- * Resolves a configured virtual-environment root to its Python executable.
- * Users may also configure the executable path directly.
+ * Accept only a Conda create/update command that targets this project's local
+ * prefix and manifest. This prevents a model from silently using a named,
+ * shared, or otherwise unrelated Conda environment.
  */
-export function getReplicationPythonExecutable(): string {
-  const environment = getReplicationPythonEnvironment();
-  if (!environment) return "";
-  if (isPythonExecutablePath(environment)) return environment;
-  return getRuntimePlatformInfo().platform === "windows"
-    ? joinLocalPath(environment, "Scripts", "python.exe")
-    : joinLocalPath(environment, "bin", "python");
-}
-
-export function rewritePythonCommandForReplication(
+export function isReplicationCondaSetupCommand(
   command: string,
-  pythonExecutable = getReplicationPythonExecutable(),
-): string {
-  if (!pythonExecutable) return command;
-  const quotedExecutable = `"${pythonExecutable.replace(/"/g, '\\"')}"`;
-  return command.replace(
-    /(^|(?:&&|\|\||;|\|)\s*)(?:python3?|py)(?=\s|$)/g,
-    (_match, prefix: string) => `${prefix}${quotedExecutable}`,
+  cwd: string | undefined,
+  projectDirectory: string,
+): boolean {
+  if (!cwd || !areEquivalentLocalPaths(cwd, projectDirectory)) return false;
+  const words = parseCommandWords(command.trim());
+  if (!words || words.length < 5) return false;
+  if (!/^conda(?:\.exe)?$/i.test(words[0])) return false;
+  if (
+    words[1]?.toLowerCase() !== "env" ||
+    !["create", "update"].includes(words[2]?.toLowerCase() || "")
+  ) {
+    return false;
+  }
+
+  let prefix = "";
+  let manifest = "";
+  let confirmed = false;
+  for (let index = 3; index < words.length; index += 1) {
+    const word = words[index];
+    if (word === "--yes" || word === "-y") {
+      confirmed = true;
+      continue;
+    }
+    if (word === "--prune" || word === "--quiet" || word === "-q") continue;
+    const [option, inlineValue] = word.includes("=")
+      ? [word.slice(0, word.indexOf("=")), word.slice(word.indexOf("=") + 1)]
+      : [word, ""];
+    if (option === "--prefix" || option === "-p") {
+      prefix = inlineValue || words[++index] || "";
+      continue;
+    }
+    if (option === "--file" || option === "-f") {
+      manifest = inlineValue || words[++index] || "";
+      continue;
+    }
+  }
+  if (!confirmed || !prefix || !manifest) return false;
+
+  const expected = getReplicationCondaPaths(projectDirectory);
+  return (
+    isExpectedProjectPath(prefix, REPLICATION_CONDA_PREFIX, expected.prefix) &&
+    isExpectedProjectPath(
+      manifest,
+      REPLICATION_CONDA_MANIFEST,
+      expected.manifest,
+    )
   );
 }
 
-function getIOUtils(): IOUtilsLike | undefined {
-  return (globalThis as typeof globalThis & { IOUtils?: IOUtilsLike }).IOUtils;
-}
-
-function getHomeDirectory(): string {
-  const services = (
-    globalThis as typeof globalThis & {
-      Services?: {
-        dirsvc?: {
-          get?: (key: string, iface?: unknown) => { path?: unknown };
-        };
-      };
-      Components?: { interfaces?: { nsIFile?: unknown } };
-      process?: { env?: Record<string, string | undefined> };
-    }
-  ).Services;
-  const components = (
-    globalThis as typeof globalThis & {
-      Components?: { interfaces?: { nsIFile?: unknown } };
-    }
-  ).Components;
-  try {
-    const path = services?.dirsvc?.get?.(
-      "Home",
-      components?.interfaces?.nsIFile,
-    )?.path;
-    if (typeof path === "string" && path.trim()) return path.trim();
-  } catch {
-    // Fall through to environment variables when the host cannot resolve Home.
-  }
-  const env = (
-    globalThis as typeof globalThis & {
-      process?: { env?: Record<string, string | undefined> };
-    }
-  ).process?.env;
-  return (env?.HOME || env?.USERPROFILE || "").trim();
-}
-
-function basename(path: string): string {
-  return path.split(/[\\/]/).filter(Boolean).pop() || path;
-}
-
-function sourceLabel(
-  source: ReplicationPythonEnvironmentOption["source"],
-): string {
-  switch (source) {
-    case "workspace":
-      return "Workspace";
-    case "virtualenv":
-      return "virtualenv";
-    case "pyenv":
-      return "pyenv";
-    case "conda":
-      return "Conda/Mamba";
-    case "configured":
-      return "Configured";
-  }
-}
-
-async function listDirectoryChildren(path: string): Promise<string[]> {
-  const io = getIOUtils();
-  if (!io?.getChildren) return [];
-  try {
-    return await io.getChildren(path);
-  } catch {
-    return [];
-  }
-}
-
-async function hasPythonExecutable(path: string): Promise<boolean> {
-  const io = getIOUtils();
+export async function isReplicationCondaEnvironmentReady(
+  projectDirectory: string,
+): Promise<boolean> {
+  const io = (globalThis as typeof globalThis & { IOUtils?: IOUtilsLike })
+    .IOUtils;
+  const executable =
+    getReplicationCondaPaths(projectDirectory).pythonExecutable;
   if (!io?.exists) return false;
   try {
-    return Boolean(await io.exists(getPythonExecutableForEnvironment(path)));
+    return Boolean(await io.exists(executable));
   } catch {
     return false;
   }
 }
 
-function getPythonExecutableForEnvironment(environment: string): string {
-  return getRuntimePlatformInfo().platform === "windows"
-    ? joinLocalPath(environment, "Scripts", "python.exe")
-    : joinLocalPath(environment, "bin", "python");
+function isPythonExecutable(value: string): boolean {
+  const unquoted = value.replace(/^["']|["']$/g, "");
+  const basename = unquoted.split(/[\\/]/).pop() || unquoted;
+  return /^(?:python(?:\d+(?:\.\d+)*)?|py)(?:\.exe)?$/i.test(basename);
 }
 
-async function addEnvironmentIfValid(
-  options: ReplicationPythonEnvironmentOption[],
-  environmentPath: string,
-  source: ReplicationPythonEnvironmentOption["source"],
-): Promise<void> {
-  const normalized = environmentPath.trim();
-  if (
-    !normalized ||
-    options.some((option) => option.environmentPath === normalized) ||
-    !(await hasPythonExecutable(normalized))
-  ) {
-    return;
+function getPythonToolModule(value: string): "pip" | "pytest" | undefined {
+  const unquoted = value.replace(/^["']|["']$/g, "");
+  const basename = (unquoted.split(/[\\/]/).pop() || unquoted).toLowerCase();
+  if (/^(?:pip|pip3)(?:\.exe)?$/.test(basename)) return "pip";
+  if (/^pytest(?:\.exe)?$/.test(basename)) return "pytest";
+  return undefined;
+}
+
+const PYTHON_COMMAND_START =
+  /(^|(?:&&|\|\||;|\|)\s*)((?:(?:[A-Za-z_][A-Za-z0-9_]*=\S+\s+)*)(?:(?:env|command)\s+(?:(?:-[^\s]+\s+)|(?:[A-Za-z_][A-Za-z0-9_]*=\S+\s+))*)?(?:"(?:[^"\\]|\\.)*"|'[^']*'|[^\s;&|]+))(?=\s|$)/gi;
+
+export function containsPythonCommand(command: string): boolean {
+  PYTHON_COMMAND_START.lastIndex = 0;
+  let match: RegExpExecArray | null;
+  while ((match = PYTHON_COMMAND_START.exec(command))) {
+    const invocation = match[2] || "";
+    const token = invocation.match(/"[^"]*"|'[^']*'|[^\s]+$/)?.[0] || "";
+    if (isPythonExecutable(token) || getPythonToolModule(token) !== undefined) {
+      return true;
+    }
   }
-  options.push({
-    environmentPath: normalized,
-    executablePath: getPythonExecutableForEnvironment(normalized),
-    label: `${basename(normalized)} (${sourceLabel(source)})`,
-    source,
+  return false;
+}
+
+export function rewritePythonCommandForReplication(
+  command: string,
+  pythonExecutable: string,
+): string {
+  if (!pythonExecutable.trim()) return command;
+  const quotedExecutable = `"${pythonExecutable.replace(/"/g, '\\"')}"`;
+  PYTHON_COMMAND_START.lastIndex = 0;
+  return command.replace(PYTHON_COMMAND_START, (match, prefix: string) => {
+    const prefixIndex = match.indexOf(prefix) + prefix.length;
+    const invocation = match.slice(prefixIndex);
+    const token = invocation.match(/"[^"]*"|'[^']*'|[^\s]+$/)?.[0] || "";
+    if (isPythonExecutable(token)) {
+      return `${prefix}${invocation.slice(0, -token.length)}${quotedExecutable}`;
+    }
+    const module = getPythonToolModule(token);
+    if (!module) return match;
+    return `${prefix}${invocation.slice(0, -token.length)}${quotedExecutable} -m ${module}`;
   });
-}
-
-/**
- * Discovers common local Python virtual-environment locations without invoking
- * a shell. Scanning is intentionally shallow to keep the preferences UI fast.
- */
-export async function discoverReplicationPythonEnvironments(): Promise<
-  ReplicationPythonEnvironmentOption[]
-> {
-  const options: ReplicationPythonEnvironmentOption[] = [];
-  const workspaceDirectory = getWorkspaceDirectory();
-  const homeDirectory = getHomeDirectory();
-  const configured = getReplicationPythonEnvironment();
-
-  if (configured) {
-    if (isPythonExecutablePath(configured)) {
-      const io = getIOUtils();
-      const executableExists = io?.exists
-        ? await io.exists(configured).catch(() => false)
-        : false;
-      if (executableExists) {
-        options.push({
-          environmentPath: configured,
-          executablePath: configured,
-          label: `${basename(configured)} (${sourceLabel("configured")})`,
-          source: "configured",
-        });
-      }
-    } else {
-      await addEnvironmentIfValid(options, configured, "configured");
-    }
-  }
-
-  const workspaceCandidates = workspaceDirectory
-    ? [
-        joinLocalPath(workspaceDirectory, ".venv"),
-        joinLocalPath(workspaceDirectory, "venv"),
-        joinLocalPath(workspaceDirectory, ".env"),
-      ]
-    : [];
-  for (const candidate of workspaceCandidates) {
-    await addEnvironmentIfValid(options, candidate, "workspace");
-  }
-
-  const roots: Array<{
-    path: string;
-    source: ReplicationPythonEnvironmentOption["source"];
-  }> = homeDirectory
-    ? [
-        {
-          path: joinLocalPath(homeDirectory, ".virtualenvs"),
-          source: "virtualenv",
-        },
-        {
-          path: joinLocalPath(homeDirectory, ".pyenv", "versions"),
-          source: "pyenv",
-        },
-        {
-          path: joinLocalPath(homeDirectory, "miniconda3", "envs"),
-          source: "conda",
-        },
-        {
-          path: joinLocalPath(homeDirectory, "anaconda3", "envs"),
-          source: "conda",
-        },
-        {
-          path: joinLocalPath(homeDirectory, "mambaforge", "envs"),
-          source: "conda",
-        },
-        {
-          path: joinLocalPath(homeDirectory, "miniforge3", "envs"),
-          source: "conda",
-        },
-        {
-          path: joinLocalPath(homeDirectory, ".conda", "envs"),
-          source: "conda",
-        },
-        {
-          path: joinLocalPath(homeDirectory, "micromamba", "envs"),
-          source: "conda",
-        },
-      ]
-    : [];
-  for (const root of roots) {
-    for (const child of await listDirectoryChildren(root.path)) {
-      await addEnvironmentIfValid(options, child, root.source);
-    }
-  }
-
-  return options.sort((left, right) => left.label.localeCompare(right.label));
 }
